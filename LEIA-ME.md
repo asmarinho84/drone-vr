@@ -61,3 +61,8 @@ Ao soltar o dedo, o comando volta ao centro.
 Marque "Virar o rosto gira o drone" antes de entrar no VR. Só age com o grip pressionado; a referência
 é a direção em que você olha ao apertar. Folga de 15° no centro, giro máximo a partir de 45°.
 O analógico de giro tem prioridade. Teste primeiro no simulador: o atraso do vídeo pode dar enjoo.
+
+## Física do simulador
+Cada modelo tem balanço, inércia e resposta próprios. Mini, Neo, Tello e Pixhawk seguram a posição;
+FPV e brinquedos deslizam quando você solta o analógico. Há efeito solo, sacudida ao descer reto e rápido
+e, com "Vento" marcado, rajadas. Os valores são aproximações para treino, não dados de fabricante.

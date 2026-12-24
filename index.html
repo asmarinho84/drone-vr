@@ -246,33 +246,76 @@ function helice(){const v=[];caixa(v,0,0,0,.27,.008,.03,[.12,.13,.16]);return v}
 const sim={};let vista=0;const VISTAS=['Piloto em solo','Atrás do drone','FPV'];
 let lic={i:0,passo:0,t:0,segura:0,fim:false,colisoes:0};
 function reiniciar(){
-  Object.assign(sim,{x:0,y:.07,z:0,a:0,vx:0,vy:0,vz:0,voando:false,auto:0,pousando:false,bat:100,incl:[0,0],helice:0,queda:false});
+  Object.assign(sim,{x:0,y:.07,z:0,a:0,vx:0,vy:0,vz:0,voando:false,auto:0,pousando:false,bat:100,incl:[0,0],helice:0,queda:false,ix:0,iz:0,n:[0,0,0,0,0,0],pos:null,altura:null,efeitoSolo:0});
   lic={i:+$('licao').value,passo:0,t:0,segura:0,fim:false,colisoes:0};
   if(modoAtivo==='sim')log('Treino: '+LICOES[lic.i]+'. Decole quando quiser.');
 }
 function simAcao(a){
   if(a==='takeoff'&&!sim.voando){
     if(sim.bat<=0)return log('Sem bateria. Reinicie.');
-    sim.voando=true;sim.queda=false;sim.auto=1.2;sim.pousando=false;log('Decolando');
+    sim.ix=sim.iz=0;sim.pos=sim.altura=null;sim.voando=true;sim.queda=false;sim.auto=1.2;sim.pousando=false;log('Decolando');
   }else if(a==='land'&&sim.voando){sim.pousando=true;sim.auto=0;log('Pousando')}
   else if(a==='emergency'&&sim.voando){sim.voando=false;sim.queda=true;log('Motores cortados')}
 }
 function bater(texto){
   lic.colisoes++;sim.voando=false;sim.queda=true;sim.vx=sim.vz=0;sim.auto=0;log(texto+' Reinicie ou decole de novo.');
 }
+/* física por modelo (valores aproximados, escolhidos para treino; não são dados do fabricante)
+   inc: inclinação máxima (graus) · tau: atraso de resposta (s) · trava: força que segura a posição
+   (0 = sem trava: solta o analógico e ele desliza) · bal: balanço natural · alt: oscilação de altura */
+const FISICA={
+  tello:  {inc:25,tau:.16,trava:1.2,bal:.35,alt:.05}, mini:{inc:30,tau:.14,trava:2.0,bal:.14,alt:.02},
+  neo:    {inc:25,tau:.13,trava:1.4,bal:.30,alt:.04}, pix: {inc:30,tau:.28,trava:1.6,bal:.18,alt:.03},
+  fpv:    {inc:45,tau:.07,trava:0,  bal:.20,alt:.04}, uav: {inc:15,tau:.24,trava:0,  bal:.32,alt:.08},
+  s2x:    {inc:17,tau:.20,trava:0,  bal:.28,alt:.07}, kyufo:{inc:15,tau:.24,trava:0, bal:.32,alt:.08},
+  wificam:{inc:15,tau:.24,trava:0,  bal:.32,alt:.08}, brinq:{inc:14,tau:.26,trava:0, bal:.40,alt:.10}};
+const acaso=(v,tempo,dt)=>v*Math.exp(-dt/tempo)+(Math.random()*2-1)*Math.sqrt(6*dt/tempo);   // ruído suave, média 0
+const lim=(v,m)=>Math.max(-m,Math.min(m,v));
+function voar(dt,d){
+  const f=FISICA[$('drone').value]||FISICA.tello,e=eixos,s=Math.sin(sim.a),c=Math.cos(sim.a),h=sim.y-.07;
+  const inMax=Math.tan(f.inc*Math.PI/180)*9.81,arrasto=inMax/d.vel;
+  sim.n=sim.n.map((v,i)=>acaso(v,i<2?.9:i===2?.7:1.6,dt));
+  const solo=Math.max(0,1-h/(.9*d.tam))**2;                       // efeito solo: 0 (alto) a 1 (no chão)
+  const descida=Math.max(0,-sim.vy-.6*d.sobe)*(Math.hypot(sim.vx,sim.vz)<1.5?1:0);   // descer reto e rápido sacode
+  const sacode=1+2.5*solo+4*descida;
+  // vento com rajadas, mais fraco perto do chão
+  let wx=0,wz=0;
+  if($('vento').checked){const t=performance.now()/1000,k=d.vento*(.45+.55*Math.min(1,h/6));
+    wx=(Math.sin(t*.37)+.5*Math.sin(t*1.7)+sim.n[3]*.8)*k;wz=(Math.cos(t*.51)*.6+sim.n[4]*.6)*k}
+  // aceleração que o piloto (ou a controladora) pede
+  const fr_=e.p*d.vel,dir=e.r*d.vel;let ax,az;
+  if(f.trava){
+    const solto=!e.p&&!e.r;
+    if(!solto||sim.pousando||Math.hypot(sim.vx,sim.vz)>.5)sim.pos=null;else if(!sim.pos)sim.pos=[sim.x,sim.z];
+    const vx=s*fr_+c*dir,vz=-c*fr_+s*dir;
+    // sensor de chão do Tello e do Neo perde precisão no alto
+    const tr=f.trava*(($('drone').value==='tello'||$('drone').value==='neo')&&h>6?.25:1);
+    ax=(vx-sim.vx)*d.resp+vx*arrasto+(sim.pos?(sim.pos[0]-sim.x)*tr:0);
+    az=(vz-sim.vz)*d.resp+vz*arrasto+(sim.pos?(sim.pos[1]-sim.z)*tr:0);
+  }else{ax=(s*e.p+c*e.r)*inMax;az=(-c*e.p+s*e.r)*inMax}
+  const m=Math.hypot(ax,az);if(m>inMax){ax*=inMax/m;az*=inMax/m}
+  // a inclinação leva um tempo para responder
+  const k=1-Math.exp(-dt/f.tau);sim.ix+=(ax-sim.ix)*k;sim.iz+=(az-sim.iz)*k;
+  const rx=sim.n[0]*f.bal*sacode,rz=sim.n[1]*f.bal*sacode;
+  sim.vx+=(sim.ix+rx-(sim.vx-wx)*arrasto)*dt;sim.vz+=(sim.iz+rz-(sim.vz-wz)*arrasto)*dt;
+  // altura
+  let vy=e.th*d.sobe;
+  if(sim.auto){vy=1;if(sim.y>=sim.auto)sim.auto=0}
+  if(e.th||sim.auto||sim.pousando)sim.altura=null;else if(sim.altura===null&&Math.abs(sim.vy)<.3)sim.altura=sim.y;
+  if(sim.altura!==null)vy=lim((sim.altura-sim.y)*1.5,.6);
+  if(sim.pousando)vy=-Math.min(1,.25+sim.y*.5);
+  if(vy<0)vy*=1-.45*solo;                                          // o colchão de ar amortece a descida
+  sim.vy+=(vy-sim.vy)*Math.min(1,dt*4)+sim.n[2]*f.alt*6*sacode*dt;
+  sim.a+=(e.y*d.giro+sim.n[5]*f.bal*.05)*dt;
+  const t=9.81*Math.tan(.5),px=sim.ix+rx*.6,pz=sim.iz+rz*.6;       // inclinação que aparece no desenho
+  sim.incl=[lim((px*c+pz*s)/t,1.4),lim((px*s-pz*c)/t,1.4)];
+  sim.efeitoSolo=solo;
+}
 function simular(dt){
   const d=drone(),antes=[sim.x,sim.y,sim.z];
   if(sim.voando){
     sim.bat=Math.max(0,sim.bat-dt*100/d.bat);if(!sim.bat)sim.pousando=true;
-    const e=eixos,s=Math.sin(sim.a),c=Math.cos(sim.a);
-    let ax=(s*e.p+c*e.r)*d.vel,az=(-c*e.p+s*e.r)*d.vel,ay=e.th*d.sobe;
-    sim.a+=e.y*d.giro*dt;
-    if($('vento').checked){const t=performance.now()/1000;ax+=(Math.sin(t*.37)+.5*Math.sin(t*1.7))*d.vento;az+=Math.cos(t*.51)*d.vento*.6}
-    if(sim.auto){ay=1;if(sim.y>=sim.auto)sim.auto=0}
-    if(sim.pousando)ay=-Math.min(1,.25+sim.y*.5);
-    const k=Math.min(1,dt*d.resp);
-    sim.vx+=(ax-sim.vx)*k;sim.vz+=(az-sim.vz)*k;sim.vy+=(ay-sim.vy)*Math.min(1,dt*4);
-    sim.incl=[(sim.vx*c+sim.vz*s)/d.vel,(sim.vx*s-sim.vz*c)/d.vel];
+    voar(dt,d);
   }else if(sim.queda){sim.vy-=9.8*dt}
   sim.helice+=dt*(sim.voando?38:0);
   if(!sim.voando&&!sim.queda)return;
