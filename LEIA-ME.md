@@ -9,7 +9,7 @@
 | HiTurbo S20 / Loiley S29 (com.vison.macrochip) | sim | sim |
 | App RC UFO / KY UFO (E88 Pro) | com ffmpeg na ponte | sim |
 | App WIFI_CAM (E88 / E58) | sim | sim |
-| DJI Mini, Air, Mavic | não direto | não |
+| DJI Neo, Mini, Air, Mavic | não direto | não (Neo e Mini: só simulador) |
 | FPV analógico | se o Quest listar o receptor USB | não |
 
 **Os quatro brinquedos não foram testados em aparelho real.** Teste sem hélices primeiro. Os
@@ -52,3 +52,7 @@ O simulador é aproximado: ajuda nos reflexos, mas não reproduz o voo exato de 
 3. Voo baixo, área aberta, potência em 30%.
 
 Com o headset você perde a visão direta do drone: tenha um observador ao lado e confira as regras da ANAC/DECEA antes de voar fora de casa.
+
+## No celular
+Aparecem dois joysticks na tela: o esquerdo controla altura e giro, o direito frente e lados.
+Ao soltar o dedo, o comando volta ao centro.

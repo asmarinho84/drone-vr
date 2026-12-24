@@ -23,6 +23,10 @@ canvas#hud{display:block;width:100%;margin-top:8px;border-radius:12px}
 #log{color:var(--m);min-height:22px;margin:8px 2px}small{color:var(--m);line-height:1.5}
 input[type=range]{width:75%;vertical-align:middle}.esc{display:none}
 #ficha{color:var(--m);font-size:13px}
+.toques{display:none;justify-content:space-between;gap:16px;padding:12px 4px;touch-action:none;user-select:none;-webkit-user-select:none}
+@media (pointer:coarse){.toques{display:flex}}
+.toque{position:relative;width:min(40vw,170px);aspect-ratio:1;border-radius:50%;border:2px solid #35c9f0;background:#0b111c;touch-action:none}
+.toque i{position:absolute;left:50%;top:50%;width:34%;height:34%;margin:-17%;border-radius:50%;background:#fbbf24;pointer-events:none}
 </style>
 </head>
 <body>
@@ -32,6 +36,7 @@ input[type=range]{width:75%;vertical-align:middle}.esc{display:none}
 <main>
 <section>
 <canvas id="mundo" width="1280" height="720"></canvas>
+<div class="toques"><div class="toque" id="tqE" aria-label="altura e giro"><i></i></div><div class="toque" id="tqD" aria-label="frente, trás e lados"><i></i></div></div>
 <canvas id="hud" width="1024" height="192"></canvas>
 <div id="log"></div>
 <button id="decolar">Decolar / Armar</button><button id="pousar">Pousar</button><button class="r" id="emerg">EMERGÊNCIA</button>
@@ -184,6 +189,7 @@ async function abrirVideo(){
 const DRONES={
  tello:{n:'DJI/Ryze Tello',real:'tello',vel:5,sobe:1.8,giro:1.9,resp:3,vento:1,bat:780,cor:[.92,.93,.95],tam:.8,d:'Leve e estável. Controle e vídeo no drone real.'},
  mini:{n:'DJI Mini 4K / 2 SE (só simulador)',real:'video',vel:10,sobe:3,giro:1.7,resp:2.2,vento:.6,bat:1800,cor:[.6,.63,.68],tam:1,d:'No real, pilote no rádio original; o app só mostra imagem.'},
+ neo:{n:'DJI Neo (só simulador)',real:'video',vel:8,sobe:2,giro:1.9,resp:2.4,vento:1.1,bat:1080,cor:[.88,.89,.9],tam:.7,d:'Pequeno e leve, sente o vento. No real, use DJI Fly ou o controle DJI.'},
  pix:{n:'Pixhawk / ArduPilot',real:'mavlink',vel:8,sobe:2.5,giro:1.5,resp:1.8,vento:.4,bat:900,cor:[.95,.55,.1],tam:1.4,d:'Mais pesado, demora a parar. Controle real por MAVLink.'},
  fpv:{n:'FPV 5 polegadas (só simulador)',real:'video',vel:22,sobe:9,giro:3.6,resp:2.8,vento:.3,bat:240,cor:[.15,.85,.5],tam:1,d:'Muito rápido. Treino em modo estabilizado, não acro.'},
  uav:{n:'Brinquedo: app WiFi UAV (E58, K417, V88)',real:'uav',vel:4,sobe:1.5,giro:2.2,resp:1.7,vento:2,bat:480,cor:[.55,.35,.95],tam:.8,d:'Drone barato que usa o app WiFi UAV.'},
@@ -590,6 +596,18 @@ function segurar(ap){
   if(segurando>0&&performance.now()-segurando>1000){acao('takeoff');segurando=-1}
 }
 
+/* joysticks na tela do celular: esquerdo = altura/giro, direito = frente/lados. Soltou, centraliza. */
+const toques={tqE:null,tqD:null};
+for(const id in toques){
+  const el=$(id),bola=el.firstElementChild;
+  const mover=ev=>{const r=el.getBoundingClientRect();let x=(ev.clientX-r.left)/r.width*2-1,y=(ev.clientY-r.top)/r.height*2-1;
+    const n=Math.max(1,Math.hypot(x,y));x/=n;y/=n;toques[id]={x,y,dedo:ev.pointerId};bola.style.left=50+x*33+'%';bola.style.top=50+y*33+'%'};
+  const soltar=()=>{toques[id]=null;bola.style.left=bola.style.top='50%'};
+  el.onpointerdown=ev=>{ev.preventDefault();try{el.setPointerCapture(ev.pointerId)}catch(x){}mover(ev)};
+  el.onpointermove=ev=>{if(toques[id]&&toques[id].dedo===ev.pointerId)mover(ev)};
+  el.onpointerup=el.onpointercancel=el.onlostpointercapture=ev=>{if(toques[id]&&toques[id].dedo===ev.pointerId)soltar()};
+  addEventListener('blur',soltar);document.addEventListener('visibilitychange',()=>{if(document.hidden)soltar()});
+}
 function lerEntradas(sessao){
   let e={r:0,p:0,th:0,y:0},lib=false,xr=false;
   if(sessao){
@@ -622,6 +640,10 @@ function lerEntradas(sessao){
   if(!lib&&(teclas.ShiftLeft||teclas.ShiftRight)){
     lib=true;const t=(a,b)=>(teclas[a]?1:0)-(teclas[b]?1:0);
     e={th:t('KeyW','KeyS'),y:t('KeyD','KeyA'),p:t('ArrowUp','ArrowDown'),r:t('ArrowRight','ArrowLeft')};
+  }
+  if(!lib&&(toques.tqE||toques.tqD)){
+    lib=true;const a=toques.tqE||{x:0,y:0},b=toques.tqD||{x:0,y:0};
+    e={y:zm(a.x),th:-zm(a.y),r:zm(b.x),p:-zm(b.y)};
   }
   const k=$('pot').value/100;for(const n in e)e[n]*=k;
   eixos=e;liberado=lib;
