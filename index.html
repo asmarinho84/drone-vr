@@ -194,9 +194,9 @@ async function abrirVideo(){
 /* ---------- modelos ---------- */
 // valores aproximados, só para dar a "sensação" de cada tipo
 const DRONES={
- tello:{n:'DJI/Ryze Tello',real:'tello',vel:5,sobe:1.8,giro:1.9,resp:3,vento:1,bat:780,cor:[.92,.93,.95],tam:.8,d:'Leve e estável. Controle e vídeo no drone real.'},
- mini:{n:'DJI Mini 4K / 2 SE (só simulador)',real:'video',vel:10,sobe:3,giro:1.7,resp:2.2,vento:.6,bat:1800,cor:[.6,.63,.68],tam:1,d:'No real, pilote no rádio original; o app só mostra imagem.'},
- neo:{n:'DJI Neo (só simulador)',real:'video',vel:8,sobe:2,giro:1.9,resp:2.4,vento:1.1,bat:1080,cor:[.88,.89,.9],tam:.7,d:'Pequeno e leve, sente o vento. No real, use DJI Fly ou o controle DJI.'},
+ tello:{n:'DJI/Ryze Tello',real:'tello',vel:8,sobe:1.8,giro:1.9,resp:3,vento:1,bat:780,cor:[.92,.93,.95],tam:.8,d:'Leve e estável. Controle e vídeo no drone real.'},
+ mini:{n:'DJI Mini 4K / 2 SE (só simulador)',real:'video',vel:16,sobe:5,desce:3.5,giro:1.7,resp:2.2,vento:.6,bat:1800,cor:[.6,.63,.68],tam:1,d:'No real, pilote no rádio original; o app só mostra imagem.'},
+ neo:{n:'DJI Neo (só simulador)',real:'video',vel:8,sobe:3,desce:2,giro:1.9,resp:2.4,vento:1.1,bat:1080,cor:[.88,.89,.9],tam:.7,d:'Pequeno e leve, sente o vento. No real, use DJI Fly ou o controle DJI.'},
  pix:{n:'Pixhawk / ArduPilot',real:'mavlink',vel:8,sobe:2.5,giro:1.5,resp:1.8,vento:.4,bat:900,cor:[.95,.55,.1],tam:1.4,d:'Mais pesado, demora a parar. Controle real por MAVLink.'},
  hexa:{n:'Hexacóptero ArduPilot',real:'mavlink',vel:9,sobe:2.5,giro:1.3,resp:1.6,vento:.3,bat:1200,cor:[.2,.2,.22],tam:1.6,d:'Grande e pesado. Controle real por MAVLink.'},
  fpv:{n:'FPV 5 polegadas (só simulador)',real:'video',vel:22,sobe:9,giro:3.6,resp:2.8,vento:.3,bat:240,cor:[.15,.85,.5],tam:1,d:'Muito rápido. Treino em modo estabilizado, não acro.'},
@@ -256,7 +256,7 @@ function reiniciar(){
 function simAcao(a){
   if(a==='takeoff'&&!sim.voando){
     if(sim.bat<=0)return log('Sem bateria. Reinicie.');
-    sim.ix=sim.iz=0;sim.pos=sim.altura=null;sim.voando=true;sim.queda=false;sim.auto=1.2;sim.pousando=false;log('Decolando');
+    sim.ix=sim.iz=0;sim.pos=sim.altura=null;sim.voando=true;sim.queda=false;sim.auto=sim.y+1.2;sim.pousando=false;log('Decolando');
   }else if(a==='land'&&sim.voando){sim.pousando=true;sim.auto=0;log('Pousando')}
   else if(a==='emergency'&&sim.voando){sim.voando=false;sim.queda=true;log('Motores cortados')}
 }
@@ -267,17 +267,18 @@ function bater(texto){
    inc: inclinação máxima (graus) · tau: atraso de resposta (s) · trava: força que segura a posição
    (0 = sem trava: solta o analógico e ele desliza) · bal: balanço natural · alt: oscilação de altura */
 const FISICA={
-  tello:  {inc:25,tau:.16,trava:1.2,bal:.35,alt:.05}, mini:{inc:30,tau:.14,trava:2.0,bal:.14,alt:.02},
+  tello:  {inc:25,tau:.16,trava:1.2,bal:.35,alt:.05}, mini:{inc:40,tau:.14,trava:2.0,bal:.14,alt:.02},
   neo:    {inc:25,tau:.13,trava:1.4,bal:.30,alt:.04}, pix: {inc:30,tau:.28,trava:1.6,bal:.18,alt:.03},
   hexa: {inc:25,tau:.34,trava:1.5,bal:.12,alt:.02}, v88: {inc:15,tau:.23,trava:0,bal:.30,alt:.07},
   k417:   {inc:16,tau:.22,trava:0,bal:.27,alt:.07},
   fpv:    {inc:45,tau:.07,trava:0,  bal:.20,alt:.04}, uav: {inc:15,tau:.24,trava:0,  bal:.32,alt:.08},
   s2x:    {inc:17,tau:.20,trava:0,  bal:.28,alt:.07}, kyufo:{inc:15,tau:.24,trava:0, bal:.32,alt:.08},
   wificam:{inc:15,tau:.24,trava:0,  bal:.32,alt:.08}, brinq:{inc:14,tau:.26,trava:0, bal:.40,alt:.10}};
+function piso(x,z,y){let p=0;for(const [bx,bz,m,h,d,teto] of obst)if(teto&&h>p&&y>=h&&Math.abs(x-bx)<m&&Math.abs(z-bz)<d)p=h;return p+.07}
 const acaso=(v,tempo,dt)=>v*Math.exp(-dt/tempo)+(Math.random()*2-1)*Math.sqrt(6*dt/tempo);   // ruído suave, média 0
 const lim=(v,m)=>Math.max(-m,Math.min(m,v));
 function voar(dt,d){
-  const f=FISICA[$('drone').value]||FISICA.tello,e=eixos,s=Math.sin(sim.a),c=Math.cos(sim.a),h=sim.y-.07;
+  const f=FISICA[$('drone').value]||FISICA.tello,e=eixos,s=Math.sin(sim.a),c=Math.cos(sim.a),h=Math.max(0,sim.y-piso(sim.x,sim.z,sim.y));
   const inMax=Math.tan(f.inc*Math.PI/180)*9.81,arrasto=inMax/d.vel;
   sim.n=sim.n.map((v,i)=>acaso(v,i<2?.9:i===2?.7:1.6,dt));
   const solo=Math.max(0,1-h/(.9*d.tam))**2;                       // efeito solo: 0 (alto) a 1 (no chão)
@@ -308,7 +309,8 @@ function voar(dt,d){
   if(sim.auto){vy=1;if(sim.y>=sim.auto)sim.auto=0}
   if(e.th||sim.auto||sim.pousando)sim.altura=null;else if(sim.altura===null&&Math.abs(sim.vy)<.3)sim.altura=sim.y;
   if(sim.altura!==null)vy=lim((sim.altura-sim.y)*1.5,.6);
-  if(sim.pousando)vy=-Math.min(1,.25+sim.y*.5);
+  if(sim.pousando)vy=-Math.min(1,.25+h*.5);
+  if(d.desce)vy=Math.max(vy,-d.desce);
   if(vy<0)vy*=1-.45*solo;                                          // o colchão de ar amortece a descida
   sim.vy+=(vy-sim.vy)*Math.min(1,dt*4)+sim.n[2]*f.alt*6*sacode*dt;
   sim.a+=(e.y*d.giro+sim.n[5]*f.bal*.05)*dt;
@@ -325,16 +327,23 @@ function simular(dt){
   sim.helice+=dt*(sim.voando?38:0);
   if(!sim.voando&&!sim.queda)return;
   sim.x+=sim.vx*dt;sim.y+=sim.vy*dt;sim.z+=sim.vz*dt;
-  sim.x=Math.max(-58,Math.min(58,sim.x));sim.z=Math.max(-58,Math.min(58,sim.z));sim.y=Math.min(40,sim.y);
-  if(sim.y<=.07){
-    const v=-sim.vy,h=Math.hypot(sim.vx,sim.vz);sim.y=.07;
+  // limite da área: para na borda e avisa
+  for(const k of ['x','z'])if(Math.abs(sim[k])>100){sim[k]=Math.sign(sim[k])*100;sim['v'+k]=0;log('Limite da área de voo')}
+  sim.y=Math.min(60,sim.y);
+  const p=piso(sim.x,sim.z,antes[1]);
+  if(sim.y<=p){
+    const v=-sim.vy,h=Math.hypot(sim.vx,sim.vz);sim.y=p;
     if(sim.queda){sim.queda=false;sim.vx=sim.vy=sim.vz=0}
     else if(sim.vy<=0&&!sim.auto){
       if(v>2.5||h>2.5)return bater('Pouso brusco.');
-      sim.voando=sim.pousando=false;sim.vx=sim.vy=sim.vz=0;sim.incl=[0,0];log('Pousado');
+      sim.voando=sim.pousando=false;sim.vx=sim.vy=sim.vz=0;sim.incl=[0,0];log(p>1?'Pousado no telhado':'Pousado');
     }
   }
-  if(sim.voando)for(const [x,z,m,h,d=m] of obst)if(sim.y<h&&Math.abs(sim.x-x)<m&&Math.abs(sim.z-z)<d){[sim.x,sim.y,sim.z]=antes;return bater('Colisão.')}
+  if(sim.voando)for(const [x,z,m,h,d=m] of obst)if(sim.y<h&&Math.abs(sim.x-x)<m&&Math.abs(sim.z-z)<d){
+    const vel=Math.hypot(sim.vx,sim.vy,sim.vz);[sim.x,sim.y,sim.z]=antes;
+    if(vel>3)return bater('Colisão.');
+    sim.vx*=-.35;sim.vz*=-.35;sim.vy*=-.35;sim.ix=sim.iz=0;sim.pos=null;log('Encostou no obstáculo');break;   // toque leve: ricocheteia
+  }
   treinar(dt,antes);
 }
 function concluir(){
@@ -379,7 +388,7 @@ function pintar(w,h,desenho){
   const t=gl.createTexture();gl.bindTexture(gl.TEXTURE_2D,t);gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,c);
   gl.generateMipmap(gl.TEXTURE_2D);
   gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR_MIPMAP_LINEAR);
-  if(aniso)gl.texParameterf(gl.TEXTURE_2D,aniso.TEXTURE_MAX_ANISOTROPY_EXT,4);
+  if(aniso)gl.texParameterf(gl.TEXTURE_2D,aniso.TEXTURE_MAX_ANISOTROPY_EXT,8);
   return t;
 }
 function grao(x,al,w,h,n,a){for(let i=0;i<n;i++){x.fillStyle=al()<.5?`rgba(0,0,0,${a})`:`rgba(255,255,255,${a})`;x.fillRect(al()*w,al()*h,2,2)}}
@@ -444,6 +453,7 @@ function copa(v,x,y,z,r,tom){
     const n=[0,1,2].map(k=>(t[0][k]+t[1][k]+t[2][k])/3),l=Math.min(1.15,.72+.35*n[1]+.12*(n[2]-n[0]))*tom;
     t.forEach((q,k)=>v.push(x+q[0]*r,y+q[1]*r*.9,z+q[2]*r,[0,.6,.3][k]+i/60,[0,0,.6][k],l,l,l))}
 }
+const HELI=[];
 function cenario(){
   const chaoG={grama:[],rua:[],asfalto:[],calcada:[],patio:[],terra:[]},s=[],m={liso:[],teto:[],folha:[],loja:[],vidro:[],residencial:[],tijolo:[],comercial:[]},al=azar(7);
   const sombra=(x,z,w,d,h)=>{const k=Math.min(6,h*.35);plano(s,x-w/2,x+w/2+k,z-d/2-k*.5,z+d/2,0,1,[1,1,1],false,[[0,0],[1,0],[1,1],[0,1]])};
@@ -462,7 +472,7 @@ function cenario(){
   plano(chaoG.terra,-28,28,6,8.4,0,3);plano(chaoG.terra,-16,-13.6,-26,6,0,3);plano(chaoG.terra,-16,-13.6,8.4,16,0,3);
   for(const z of [-31,21])for(let k=-4;k<=4;k+=1.1)plano(chaoG.calcada,-1.6,1.6,z+k*.6,z+k*.6+.33,0,2,[1.3,1.3,1.3]);
   // prédios
-  const estilos=['vidro','residencial','tijolo','comercial'];
+  const estilos=['vidro','residencial','tijolo','comercial'];let baixos=0;
   for(let gx=-78;gx<=78;gx+=12)for(let gz=-78;gz<=78;gz+=12){
     const x=gx+(al()-.5)*1.5,z=gz+(al()-.5)*1.5,w=7+al()*3,d=7+al()*3;
     const livre=(v,lo,hi,meia)=>v+meia<lo||v-meia>hi;
@@ -472,10 +482,14 @@ function cenario(){
     bloco(m.loja,null,x,0,z,w,3,d,8,3,c);
     bloco(m[est],m.teto,x,3,z,w,h,d,8,6,c);
     bloco(m.liso,m.teto,x,h+3,z,w+.3,.45,d+.3,8,3,[.62,.6,.58]);
-    for(let i=al()*3|0;i>=0;i--)bloco(m.liso,m.liso,x+(al()-.5)*(w-2),h+3.45,z+(al()-.5)*(d-2),1+al(),.5+al()*.9,1+al(),4,4,[.55,.57,.6]);
-    if(al()<.25)bloco(m.liso,null,x,h+3.45,z,.12,2+al()*2,.12,4,4,[.3,.3,.33]);
+    const heli=h<=18&&Math.abs(x)<60&&Math.abs(z)<60&&baixos++%2===0,vazio=[],teto=heli?vazio:m.liso;   // telhado com heliponto fica livre
+    for(let i=al()*3|0;i>=0;i--)bloco(teto,teto,x+(al()-.5)*(w-2),h+3.45,z+(al()-.5)*(d-2),1+al(),.5+al()*.9,1+al(),4,4,[.55,.57,.6]);
+    if(al()<.25)bloco(teto,null,x,h+3.45,z,.12,2+al()*2,.12,4,4,[.3,.3,.33]);
+    if(heli){const y=h+3.45,q=(dx,dz,lx,lz,alt,c)=>bloco(m.liso,m.liso,x+dx,y,z+dz,lx,alt,lz,4,4,c);
+      q(0,0,5,5,.06,[1,.82,.15]);q(0,0,4.5,4.5,.08,[.2,.23,.29]);
+      for(const k of [-1,1])q(k*.9,0,.45,2.6,.1,[.97,.97,.97]);q(0,0,1.4,.45,.1,[.97,.97,.97]);HELI.push([x,z,y+.1])}
     sombra(x,z,w,d,h+3);
-    if(Math.abs(x)<64&&Math.abs(z)<64)obst.push([x,z,w/2+.2,h+3.5,d/2+.2]);
+    obst.push([x,z,w/2+.2,h+(heli?3.55:3.5),d/2+.2,1]);      // 1 = dá para pousar em cima
   }
   // árvores: no parque (fora da área das lições) e nas calçadas
   const arvore=(x,z)=>{const h=1.6+al()*1.2,r=1+al()*.7;bloco(m.liso,null,x,0,z,.28,h,.28,4,4,[.36,.25,.16]);
@@ -532,11 +546,11 @@ const txFpv=gl.createTexture(),fbFpv=gl.createFramebuffer(),rbFpv=gl.createRende
 gl.bindTexture(gl.TEXTURE_2D,txFpv);
 for(const [p,v] of [['MIN_FILTER',gl.LINEAR],['WRAP_S',gl.CLAMP_TO_EDGE],['WRAP_T',gl.CLAMP_TO_EDGE]])gl.texParameteri(gl.TEXTURE_2D,gl['TEXTURE_'+p],v);
 gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,1024,576,0,gl.RGBA,gl.UNSIGNED_BYTE,null);
-gl.bindRenderbuffer(gl.RENDERBUFFER,rbFpv);gl.renderbufferStorage(gl.RENDERBUFFER,gl.DEPTH_COMPONENT16,1024,576);
+gl.bindRenderbuffer(gl.RENDERBUFFER,rbFpv);gl.renderbufferStorage(gl.RENDERBUFFER,gl.DEPTH_STENCIL,1024,576);
 gl.bindFramebuffer(gl.FRAMEBUFFER,fbFpv);gl.framebufferTexture2D(gl.FRAMEBUFFER,gl.COLOR_ATTACHMENT0,gl.TEXTURE_2D,txFpv,0);
-gl.framebufferRenderbuffer(gl.FRAMEBUFFER,gl.DEPTH_ATTACHMENT,gl.RENDERBUFFER,rbFpv);gl.bindFramebuffer(gl.FRAMEBUFFER,null);
+gl.framebufferRenderbuffer(gl.FRAMEBUFFER,gl.DEPTH_STENCIL_ATTACHMENT,gl.RENDERBUFFER,rbFpv);gl.bindFramebuffer(gl.FRAMEBUFFER,null);
 // FOV escolhido é o horizontal; a projeção usa o vertical
-const projFpv=()=>M.persp(2*Math.atan(Math.tan($('fov').value*Math.PI/360)*9/16),16/9,.05,200);
+const projFpv=()=>M.persp(2*Math.atan(Math.tan($('fov').value*Math.PI/360)*9/16),16/9,.12,400);
 // a textura de um framebuffer vem de cabeça para baixo: altura negativa desvira
 const telaFpv=(w,h)=>escala(w,-h);
 function ajustar(id,d){const e=$(id);e.value=+e.value+d*+e.step;e.oninput();log((id==='fov'?'FOV ':'Tela ')+e.value+'°')}
@@ -976,7 +990,7 @@ function loop2d(){
   const w=cv.clientWidth*Math.min(devicePixelRatio,1.5)|0,h=w*9/16|0;
   if(w&&cv.width!==w){cv.width=w;cv.height=h}
   gl.bindFramebuffer(gl.FRAMEBUFFER,null);gl.viewport(0,0,cv.width,cv.height);gl.enable(gl.DEPTH_TEST);
-  if(modoAtivo==='sim'){limpar(.55,.72,.9);cena(M.mul(vista===2?projFpv():M.persp(1.05,16/9,.05,200),camera2d()))}
+  if(modoAtivo==='sim'){limpar(.55,.72,.9);cena(M.mul(vista===2?projFpv():M.persp(1.05,16/9,.12,400),camera2d()))}
   else{limpar(0,0,0);gl.disable(gl.DEPTH_TEST);placa(M.id(),escala(2,2),txTela)}
   requestAnimationFrame(loop2d);
 }
@@ -988,7 +1002,7 @@ async function entrarVR(){
   try{
     const s=await navigator.xr.requestSession('immersive-vr',{optionalFeatures:['local-floor']});
     await gl.makeXRCompatible();
-    s.updateRenderState({baseLayer:new XRWebGLLayer(s,gl,{antialias:true}),depthNear:.05,depthFar:200});
+    s.updateRenderState({baseLayer:new XRWebGLLayer(s,gl,{antialias:true}),depthNear:.1,depthFar:400});
     let ref,chao=true;
     try{ref=await s.requestReferenceSpace('local-floor')}catch(e){ref=await s.requestReferenceSpace('local');chao=false}
     let ancora=null;pediuRecentro=true;sessao=s;

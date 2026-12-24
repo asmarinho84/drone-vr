@@ -70,3 +70,7 @@ e, com "Vento" marcado, rajadas. Os valores são aproximações para treino, nã
 ## Modelos 3D
 Neo, Mini 4K, Tello, Pixhawk, hexacóptero ArduPilot, E58, V88, K417 e E88 Pro têm modelo próprio no
 simulador (aproximados, sem logotipos, ampliados para enxergar bem). FPV, S20/S29 e genérico usam o modelo simples.
+
+## Prédios e telhados
+Dá para pousar em qualquer telhado; alguns têm heliponto (H). Toque leve ricocheteia, batida forte derruba.
+A área de voo vai até 100 m do centro. Mini 4K, Neo e Tello usam as velocidades publicadas (com Potência em 100%).
