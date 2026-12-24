@@ -1,0 +1,552 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Drone VR · Treino e voo</title>
+<style>
+:root{--bg:#090d14;--c:#111826;--b:#232e42;--t:#e8eef8;--m:#8a97ad;--a:#35c9f0;--ok:#4ade80;--av:#fbbf24;--r:#ef4444}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--t);font:15px system-ui,sans-serif}
+header{display:flex;gap:10px;align-items:center;flex-wrap:wrap;padding:12px 18px;border-bottom:1px solid var(--b)}
+h1{font-size:19px;margin:0 auto 0 0}h1 span{color:var(--a)}
+main{display:grid;grid-template-columns:minmax(0,1fr) 340px;gap:14px;padding:14px 18px;max-width:1400px;margin:auto}
+@media(max-width:900px){main{grid-template-columns:minmax(0,1fr)}}
+.card{background:var(--c);border:1px solid var(--b);border-radius:14px;padding:12px;margin-bottom:12px}
+.card h2{font-size:12px;text-transform:uppercase;letter-spacing:.08em;color:var(--m);margin:0 0 8px}
+button,select,input[type=text],input[type=password]{font:inherit;color:inherit;background:#172133;border:1px solid var(--b);border-radius:10px;padding:10px 13px}
+select,input[type=text],input[type=password]{width:100%;margin-bottom:8px}
+button{cursor:pointer;margin:2px}button:hover{border-color:var(--a)}
+.p{background:var(--a);border-color:var(--a);color:#04121a;font-weight:600}.r{background:var(--r);border-color:var(--r);font-weight:600}
+.seg button.on{background:var(--a);color:#04121a;border-color:var(--a)}
+canvas#mundo{display:block;width:100%;aspect-ratio:16/9;border-radius:14px;border:1px solid var(--b);background:#000}
+canvas#hud{display:block;width:100%;margin-top:8px;border-radius:12px}
+#log{color:var(--m);min-height:22px;margin:8px 2px}small{color:var(--m);line-height:1.5}
+input[type=range]{width:75%;vertical-align:middle}.esc{display:none}
+#ficha{color:var(--m);font-size:13px}
+</style>
+</head>
+<body>
+<header><h1>Drone <span>VR</span></h1>
+<div class="seg"><button id="bSim" class="on">Treino (simulador)</button><button id="bReal">Drone real</button></div>
+<button class="p" id="vr">Entrar em VR</button></header>
+<main>
+<section>
+<canvas id="mundo" width="1280" height="720"></canvas>
+<canvas id="hud" width="1024" height="192"></canvas>
+<div id="log"></div>
+<button id="decolar">Decolar / Armar</button><button id="pousar">Pousar</button><button class="r" id="emerg">EMERGÊNCIA</button>
+<span id="soSim"><button id="reiniciar">Reiniciar</button><button id="vista">Trocar visão</button></span>
+<span id="soReal" class="esc"><button id="rtl">Voltar (RTL)</button><button id="desarmar">Desarmar</button></span>
+</section>
+<aside>
+<div class="card"><h2>Modelo do drone</h2><select id="drone"></select><div id="ficha"></div></div>
+<div class="card" id="cTreino"><h2>Lição</h2><select id="licao"></select>
+<label><input type="checkbox" id="vento"> Vento</label></div>
+<div class="card esc" id="cReal"><h2>Conexão (via ponte)</h2>
+<input type="password" id="pin" placeholder="PIN mostrado pela ponte" inputmode="numeric">
+<button class="p" id="conectar">Conectar</button><button id="buscar">Buscar drone</button><div id="achados"></div>
+<h2 style="margin-top:12px">Vídeo</h2>
+<select id="fonte"><option value="mjpeg">MJPEG (http://... via ponte)</option><option value="whep">WebRTC / WHEP</option><option value="url">mp4 / webm</option><option value="usb">Câmera / receptor USB</option></select>
+<input type="text" id="url" placeholder="Endereço do vídeo"><button id="abrir">Abrir vídeo</button></div>
+<div class="card"><h2>Potência máxima</h2><input type="range" id="pot" min="10" max="100" value="50"> <span id="potv">50%</span></div>
+<div class="card"><h2>Gamepad / rádio USB</h2><div id="pad" style="color:var(--m)">Nenhum detectado</div>
+<details><summary>Ajustar eixos</summary><div id="mapa"></div></details>
+<label><input type="checkbox" id="semBotao"> Sem botão LB: liberar direto</label></div>
+<div class="card"><small><b>Quest:</b> segure um GRIP para liberar os analógicos (esquerdo: altura e giro; direito: frente e lados). A por 1 s decola · B pousa · X centraliza · Y troca a visão (no real: voltar) · gatilho direito reinicia o treino · gatilho esquerdo muda a lição · os dois analógicos apertados: emergência.<br><b>Teclado:</b> Shift + WASD e setas · Espaço decola · L pousa · V visão · R reinicia.</small></div>
+</aside></main>
+<script>
+"use strict";
+const $=id=>document.getElementById(id);
+let ws=null,tele={},msg='Treino pronto. Decole para começar.',fonteAtiva=null,video=null,decoder=null,pc=null,abortar=null,camStream=null,novoQuadro=true;
+let eixos={r:0,p:0,th:0,y:0},liberado=false,modoAtivo='sim',pediuRecentro=false,sessao=null;
+function log(t){msg=t;$('log').textContent=t}
+log(msg);
+try{$('url').value=localStorage.getItem('url')||''}catch(e){}
+/* ---------- ponte ---------- */
+function ponte(){
+  return new Promise((ok,erro)=>{
+    if(ws&&ws.readyState===1)return ok();
+    if(location.hostname.endsWith('github.io'))return erro(new Error('Aqui é só o treino. Para o drone real, abra o endereço que o ponte.py mostra.'));
+    if(!location.protocol.startsWith('http'))return erro(new Error('Abra pela ponte (endereço que o ponte.py mostra)'));
+    ws=new WebSocket((location.protocol==='https:'?'wss://':'ws://')+location.host+'/ws?pin='+encodeURIComponent($('pin').value));
+    ws.binaryType='arraybuffer';
+    ws.onopen=()=>ok();
+    ws.onerror=()=>erro(new Error('Ponte não respondeu. Confira o PIN.'));
+    ws.onclose=()=>{tele={};log('Ponte desconectada')};
+    ws.onmessage=e=>{
+      if(typeof e.data!=='string')return h264(new Uint8Array(e.data));
+      const m=JSON.parse(e.data);
+      if(m.t==='tele')tele=m; else if(m.t==='info')log(m.msg); else if(m.t==='scan')mostrar(m.itens);
+    };
+  });
+}
+const enviar=o=>{if(ws&&ws.readyState===1)ws.send(JSON.stringify(o))};
+
+function mostrar(itens){
+  const d=$('achados');d.textContent='';
+  log(itens.length?'Encontrado(s): '+itens.length:'Nada encontrado. O celular está no Wi-Fi do drone?');
+  for(const i of itens){
+    const b=document.createElement('button');b.textContent=i.nome+' · '+i.ip;
+    b.onclick=()=>{
+      if(i.tipo!=='porta'){$('drone').value=i.tipo==='tello'?'tello':'pix';ficha();modo(true);conectar();return}
+      if([554,8554].includes(i.porta))return log('Porta RTSP: o navegador não toca direto, precisa converter para WebRTC');
+      $('drone').value='brinq';ficha();modo(true);$('fonte').value='mjpeg';$('url').value='http://'+i.ip+':'+i.porta+'/';
+      log('Endereço preenchido; o caminho do vídeo varia (ex.: /stream). Ajuste e toque em Abrir vídeo.');
+    };
+    d.appendChild(b);
+  }
+}
+
+/* ---------- vídeo ---------- */
+function fecharVideo(){
+  fonteAtiva=null;
+  if(abortar)abortar.abort(); abortar=null;
+  if(pc)pc.close(); pc=null;
+  if(camStream)camStream.getTracks().forEach(t=>t.stop()); camStream=null;
+  if(video){video.pause();video.srcObject=null;video.removeAttribute('src')} video=null;
+  if(decoder&&decoder.state!=='closed')decoder.close(); decoder=null;
+  if(fonteBitmap)fonteBitmap.close(); fonteBitmap=null;
+}
+let fonteBitmap=null;
+
+function h264(d){
+  if(!('VideoDecoder' in window))return log('Este navegador não decodifica H.264 (WebCodecs). Use HTTPS.');
+  let key=false,sps=null;
+  for(let i=0;i<d.length-4;i++){
+    if(d[i]===0&&d[i+1]===0&&d[i+2]===1){const n=d[i+3]&31;if(n===7)sps=d.subarray(i+4,i+7);if(n===5)key=true;i+=3}
+  }
+  if(!decoder||decoder.state==='closed'){
+    if(!key||!sps)return;
+    decoder=new VideoDecoder({output:f=>{if(fonteBitmap)fonteBitmap.close();fonteBitmap=f;fonteAtiva='frame'},
+      error:e=>{log('Vídeo: '+e.message);decoder=null}});
+    decoder.configure({codec:'avc1.'+[...sps].map(b=>b.toString(16).padStart(2,'0')).join(''),optimizeForLatency:true});
+  }
+  if(decoder.decodeQueueSize>5&&!key)return;
+  decoder.decode(new EncodedVideoChunk({type:key?'key':'delta',timestamp:performance.now()*1000,data:d}));
+}
+
+async function mjpeg(url){
+  abortar=new AbortController();
+  const r=await fetch('/video?pin='+encodeURIComponent($('pin').value)+'&url='+encodeURIComponent(url),{signal:abortar.signal});
+  if(!r.ok)throw new Error('Ponte recusou o endereço');
+  const rd=r.body.getReader();let b=new Uint8Array(0),ocupado=false;
+  for(;;){
+    const {value,done}=await rd.read();if(done)break;
+    const n=new Uint8Array(b.length+value.length);n.set(b);n.set(value,b.length);b=n;
+    for(;;){
+      let i=-1,f=-1;
+      for(let k=0;k<b.length-1;k++)if(b[k]===255){if(i<0&&b[k+1]===216)i=k;else if(i>=0&&b[k+1]===217){f=k+2;break}}
+      if(f<0)break;
+      const jpg=b.slice(i,f);b=b.slice(f);
+      if(!ocupado){ocupado=true;createImageBitmap(new Blob([jpg],{type:'image/jpeg'})).then(bm=>{
+        if(fonteBitmap)fonteBitmap.close();fonteBitmap=bm;fonteAtiva='frame';ocupado=false}).catch(()=>ocupado=false)}
+    }
+    if(b.length>4e6)b=new Uint8Array(0);
+  }
+}
+
+async function abrirVideo(){
+  fecharVideo();
+  const tipo=$('fonte').value,url=$('url').value.trim();
+  try{localStorage.setItem('url',url)}catch(e){}
+  try{
+    if(tipo==='mjpeg'){mjpeg(url).catch(e=>{if(e.name!=='AbortError')log('MJPEG: '+e.message)});return}
+    video=document.createElement('video');video.muted=true;video.playsInline=true;video.autoplay=true;
+    if(tipo==='url'){video.crossOrigin='anonymous';video.src=url}
+    else if(tipo==='usb'){camStream=await navigator.mediaDevices.getUserMedia({video:true});video.srcObject=camStream}
+    else{
+      pc=new RTCPeerConnection();pc.addTransceiver('video',{direction:'recvonly'});
+      pc.ontrack=e=>{video.srcObject=e.streams[0]||new MediaStream([e.track]);video.play()};
+      await pc.setLocalDescription(await pc.createOffer());
+      await new Promise(ok=>{if(pc.iceGatheringState==='complete')return ok();
+        pc.onicegatheringstatechange=()=>pc.iceGatheringState==='complete'&&ok();setTimeout(ok,2000)});
+      const r=await fetch(url,{method:'POST',headers:{'Content-Type':'application/sdp'},body:pc.localDescription.sdp});
+      if(!r.ok)throw new Error('WHEP respondeu '+r.status);
+      await pc.setRemoteDescription({type:'answer',sdp:await r.text()});
+    }
+    await video.play().catch(()=>{});fonteAtiva='video';log('Vídeo aberto');
+  }catch(e){log('Vídeo: '+e.message)}
+}
+
+
+/* ---------- modelos ---------- */
+// valores aproximados, só para dar a "sensação" de cada tipo
+const DRONES={
+ tello:{n:'DJI/Ryze Tello',real:'tello',vel:5,sobe:1.8,giro:1.9,resp:3,vento:1,bat:780,cor:[.92,.93,.95],tam:.8,d:'Leve e estável. Controle e vídeo no drone real.'},
+ mini:{n:'DJI Mini (só simulador)',real:'video',vel:10,sobe:3,giro:1.7,resp:2.2,vento:.6,bat:1800,cor:[.6,.63,.68],tam:1,d:'No real, pilote no rádio original; o app só mostra imagem.'},
+ pix:{n:'Pixhawk / ArduPilot',real:'mavlink',vel:8,sobe:2.5,giro:1.5,resp:1.8,vento:.4,bat:900,cor:[.95,.55,.1],tam:1.4,d:'Mais pesado, demora a parar. Controle real por MAVLink.'},
+ fpv:{n:'FPV 5 polegadas (só simulador)',real:'video',vel:22,sobe:9,giro:3.6,resp:2.8,vento:.3,bat:240,cor:[.15,.85,.5],tam:1,d:'Muito rápido. Treino em modo estabilizado, não acro.'},
+ brinq:{n:'Genérico / brinquedo',real:'video',vel:3.5,sobe:1.5,giro:2.2,resp:1.6,vento:2.2,bat:420,cor:[.9,.2,.25],tam:.7,d:'Sofre muito com vento e derrapa. No real, só imagem.'}
+};
+const LICOES=['Voo livre','1. Pairar no alvo (8 s)','2. Quadrado (4 pontos)','3. Cinco portais','4. Pouso de precisão no H'];
+for(const [k,v] of Object.entries(DRONES))$('drone').add(new Option(v.n,k));
+LICOES.forEach((n,i)=>$('licao').add(new Option(n,i)));
+const drone=()=>DRONES[$('drone').value];
+function ficha(){const d=drone();$('ficha').textContent=d.d+` Máx. ${d.vel} m/s.`}
+
+/* ---------- matemática ---------- */
+const M={
+ id:()=>new Float32Array([1,0,0,0,0,1,0,0,0,0,1,0,0,0,0,1]),
+ mul(a,b){const o=new Float32Array(16);for(let c=0;c<4;c++)for(let l=0;l<4;l++)o[c*4+l]=a[l]*b[c*4]+a[4+l]*b[c*4+1]+a[8+l]*b[c*4+2]+a[12+l]*b[c*4+3];return o},
+ // posição + giro (positivo = direita, frente = -Z) + escala
+ pos(x,y,z,a=0,s=1){const c=Math.cos(a),n=Math.sin(a);return new Float32Array([c*s,0,n*s,0,0,s,0,0,-n*s,0,c*s,0,x,y,z,1])},
+ inv(m){const o=M.id();for(let i=0;i<3;i++)for(let j=0;j<3;j++)o[j*4+i]=m[i*4+j];
+   for(let i=0;i<3;i++)o[12+i]=-(o[i]*m[12]+o[4+i]*m[13]+o[8+i]*m[14]);return o},
+ persp(f,as,n,fa){const t=1/Math.tan(f/2);return new Float32Array([t/as,0,0,0,0,t,0,0,0,0,(fa+n)/(n-fa),-1,0,0,2*fa*n/(n-fa),0])},
+ olhar(e,c){let z=[e[0]-c[0],e[1]-c[1],e[2]-c[2]];const nz=Math.hypot(...z)||1;z=z.map(v=>v/nz);
+   let x=[z[2],0,-z[0]];const nx=Math.hypot(...x)||1;x=x.map(v=>v/nx);
+   const y=[z[1]*x[2]-z[2]*x[1],z[2]*x[0]-z[0]*x[2],z[0]*x[1]-z[1]*x[0]],d=v=>-(v[0]*e[0]+v[1]*e[1]+v[2]*e[2]);
+   return new Float32Array([x[0],y[0],z[0],0,x[1],y[1],z[1],0,x[2],y[2],z[2],0,d(x),d(y),d(z),1])}
+};
+
+/* ---------- geometria (cores já sombreadas: sem luz em tempo real) ---------- */
+function caixa(v,x,y,z,w,h,d,c){
+  const X=[x-w/2,x+w/2],Y=[y-h/2,y+h/2],Z=[z-d/2,z+d/2];
+  const faces=[[[0,1,0],[1,1,0],[1,1,1],[0,1,1],1],[[0,0,1],[1,0,1],[1,1,1],[0,1,1],.82],[[1,0,0],[0,0,0],[0,1,0],[1,1,0],.66],
+    [[1,0,1],[1,0,0],[1,1,0],[1,1,1],.74],[[0,0,0],[0,0,1],[0,1,1],[0,1,0],.58],[[0,0,0],[1,0,0],[1,0,1],[0,0,1],.45]];
+  for(const f of faces)for(const i of [0,1,2,0,2,3]){const p=f[i];v.push(X[p[0]],Y[p[1]],Z[p[2]],c[0]*f[4],c[1]*f[4],c[2]*f[4])}
+}
+const PORTAIS=[[0,2,-8,0],[6,2.5,-16,.7],[14,3,-18,1.57],[20,2.5,-10,2.6],[14,2,-2,3.9]];
+const QUADRADO=[[-5,2,-5],[-5,2,-13],[5,2,-13],[5,2,-5]];
+const H=[6,0,-10];
+const obst=[];   // caixas sólidas: [x,z,meia largura,altura]
+function cenario(){
+  const v=[];
+  for(let x=-60;x<60;x+=4)for(let z=-60;z<60;z+=4){
+    const c=((x+z)/4)%2?[.20,.34,.22]:[.23,.39,.25];
+    for(const [a,b] of [[0,0],[0,4],[4,4],[0,0],[4,4],[4,0]])v.push(x+a,0,z+b,...c);
+  }
+  caixa(v,0,.012,0,2,.02,2,[.3,.33,.4]);                       // base de decolagem
+  caixa(v,H[0],.02,H[2],2.4,.03,2.4,[.18,.2,.26]);
+  for(const dx of [-.55,.55])caixa(v,H[0]+dx,.05,H[2],.25,.03,1.5,[1,.85,.2]);
+  caixa(v,H[0],.05,H[2],.9,.03,.25,[1,.85,.2]);
+  let s=7;const al=()=>(s=(s*16807)%2147483647)/2147483647;
+  for(let i=0;i<46;i++){
+    const a=al()*6.283,r=28+al()*26,x=Math.cos(a)*r,z=Math.sin(a)*r,h=2+al()*3;
+    caixa(v,x,h*.3,z,.35,h*.6,.35,[.42,.28,.17]);caixa(v,x,h*.75,z,1.8,h*.55,1.8,[.14,.45+al()*.15,.22]);
+    obst.push([x,z,.9,h*1.02]);
+  }
+  for(const [x,z,w,h,d] of [[-18,-20,6,4,6],[-24,6,5,7,5],[30,-28,8,5,8]]){
+    caixa(v,x,h/2,z,w,h,d,[.68,.7,.76]);caixa(v,x,h+.2,z,w+.4,.4,d+.4,[.55,.25,.2]);obst.push([x,z,w/2,h+.4]);
+  }
+  return v;
+}
+function portal(){const v=[],c=[1,1,1];caixa(v,0,1.15,0,2.4,.14,.14,c);caixa(v,0,-1.15,0,2.4,.14,.14,c);caixa(v,-1.15,0,0,.14,2.16,.14,c);caixa(v,1.15,0,0,.14,2.16,.14,c);return v}
+function marco(){const v=[];caixa(v,0,0,0,.5,.5,.5,[1,1,1]);return v}
+function corpo(){const v=[];caixa(v,0,0,0,.2,.08,.28,[1,1,1]);caixa(v,0,0,-.17,.07,.05,.07,[.1,.1,.12]);
+  for(const [x,z] of [[-.2,-.2],[.2,-.2],[-.2,.2],[.2,.2]]){caixa(v,x/2,0,z/2,Math.abs(x),.025,.035,[.3,.3,.32]);caixa(v,x,.035,z,.05,.07,.05,z<0?[1,.35,.2]:[.25,.25,.28])}return v}
+function helice(){const v=[];caixa(v,0,0,0,.27,.008,.03,[.12,.13,.16]);return v}
+
+/* ---------- simulador ---------- */
+const sim={};let vista=0;const VISTAS=['Piloto em solo','Atrás do drone','FPV'];
+let lic={i:0,passo:0,t:0,segura:0,fim:false,colisoes:0};
+function reiniciar(){
+  Object.assign(sim,{x:0,y:.07,z:0,a:0,vx:0,vy:0,vz:0,voando:false,auto:0,pousando:false,bat:100,incl:[0,0],helice:0,queda:false});
+  lic={i:+$('licao').value,passo:0,t:0,segura:0,fim:false,colisoes:0};
+  if(modoAtivo==='sim')log('Treino: '+LICOES[lic.i]+'. Decole quando quiser.');
+}
+function simAcao(a){
+  if(a==='takeoff'&&!sim.voando){
+    if(sim.bat<=0)return log('Sem bateria. Reinicie.');
+    sim.voando=true;sim.queda=false;sim.auto=1.2;sim.pousando=false;log('Decolando');
+  }else if(a==='land'&&sim.voando){sim.pousando=true;sim.auto=0;log('Pousando')}
+  else if(a==='emergency'&&sim.voando){sim.voando=false;sim.queda=true;log('Motores cortados')}
+}
+function bater(texto){
+  lic.colisoes++;sim.voando=false;sim.queda=true;sim.vx=sim.vz=0;sim.auto=0;log(texto+' Reinicie ou decole de novo.');
+}
+function simular(dt){
+  const d=drone(),antes=[sim.x,sim.y,sim.z];
+  if(sim.voando){
+    sim.bat=Math.max(0,sim.bat-dt*100/d.bat);if(!sim.bat)sim.pousando=true;
+    const e=eixos,s=Math.sin(sim.a),c=Math.cos(sim.a);
+    let ax=(s*e.p+c*e.r)*d.vel,az=(-c*e.p+s*e.r)*d.vel,ay=e.th*d.sobe;
+    sim.a+=e.y*d.giro*dt;
+    if($('vento').checked){const t=performance.now()/1000;ax+=(Math.sin(t*.37)+.5*Math.sin(t*1.7))*d.vento;az+=Math.cos(t*.51)*d.vento*.6}
+    if(sim.auto){ay=1;if(sim.y>=sim.auto)sim.auto=0}
+    if(sim.pousando)ay=-Math.min(1,.25+sim.y*.5);
+    const k=Math.min(1,dt*d.resp);
+    sim.vx+=(ax-sim.vx)*k;sim.vz+=(az-sim.vz)*k;sim.vy+=(ay-sim.vy)*Math.min(1,dt*4);
+    sim.incl=[(sim.vx*c+sim.vz*s)/d.vel,(sim.vx*s-sim.vz*c)/d.vel];
+  }else if(sim.queda){sim.vy-=9.8*dt}
+  sim.helice+=dt*(sim.voando?38:0);
+  if(!sim.voando&&!sim.queda)return;
+  sim.x+=sim.vx*dt;sim.y+=sim.vy*dt;sim.z+=sim.vz*dt;
+  sim.x=Math.max(-58,Math.min(58,sim.x));sim.z=Math.max(-58,Math.min(58,sim.z));sim.y=Math.min(40,sim.y);
+  if(sim.y<=.07){
+    const v=-sim.vy,h=Math.hypot(sim.vx,sim.vz);sim.y=.07;
+    if(sim.queda){sim.queda=false;sim.vx=sim.vy=sim.vz=0}
+    else if(sim.vy<=0&&!sim.auto){
+      if(v>2.5||h>2.5)return bater('Pouso brusco.');
+      sim.voando=sim.pousando=false;sim.vx=sim.vy=sim.vz=0;sim.incl=[0,0];log('Pousado');
+    }
+  }
+  if(sim.voando)for(const [x,z,m,h] of obst)if(sim.y<h&&Math.abs(sim.x-x)<m&&Math.abs(sim.z-z)<m){[sim.x,sim.y,sim.z]=antes;return bater('Colisão.')}
+  treinar(dt,antes);
+}
+function concluir(){
+  lic.fim=true;const chave='rec_'+lic.i+'_'+$('drone').value;let rec=null;
+  try{rec=+localStorage.getItem(chave)||null;if(!rec||lic.t<rec)localStorage.setItem(chave,lic.t.toFixed(1))}catch(e){}
+  log(`Lição concluída em ${lic.t.toFixed(1)} s, ${lic.colisoes} batida(s).`+(rec?` Recorde anterior: ${rec} s.`:''));
+}
+function treinar(dt,a){
+  if(!lic.i||lic.fim)return;lic.t+=dt;
+  const dist=p=>Math.hypot(sim.x-p[0],sim.y-p[1],sim.z-p[2]);
+  if(lic.i===1){lic.segura=sim.voando&&dist([0,2,-5])<.9?lic.segura+dt:0;if(lic.segura>=8)concluir()}
+  else if(lic.i===2){if(dist(QUADRADO[lic.passo])<1&&++lic.passo>=QUADRADO.length)concluir()}
+  else if(lic.i===3){
+    const [x,y,z,g]=PORTAIS[lic.passo],nx=Math.sin(g),nz=-Math.cos(g);
+    const d0=(a[0]-x)*nx+(a[2]-z)*nz,d1=(sim.x-x)*nx+(sim.z-z)*nz,lado=(sim.x-x)*-nz+(sim.z-z)*nx;
+    if(d0<0&&d1>=0&&Math.abs(lado)<1.1&&Math.abs(sim.y-y)<1.1&&++lic.passo>=PORTAIS.length)concluir();
+  }else if(lic.i===4&&!sim.voando&&!sim.queda&&sim.y<=.08){
+    const e=Math.hypot(sim.x-H[0],sim.z-H[2]);
+    if(e<1.2){concluir();log(msg+` Erro do centro: ${(e*100).toFixed(0)} cm.`)}
+  }
+}
+
+/* ---------- WebGL ---------- */
+const cv=$('mundo'),gl=cv.getContext('webgl',{xrCompatible:true,antialias:true,powerPreference:'high-performance'});
+function prog(vs,fs){const p=gl.createProgram();for(const [t,c] of [[gl.VERTEX_SHADER,vs],[gl.FRAGMENT_SHADER,fs]]){const s=gl.createShader(t);gl.shaderSource(s,c);gl.compileShader(s);gl.attachShader(p,s)}gl.linkProgram(p);return p}
+const pCor=prog('attribute vec3 a,c;uniform mat4 VP,M;uniform vec3 tom;varying vec3 v;void main(){vec4 w=M*vec4(a,1.);gl_Position=VP*w;float n=clamp(gl_Position.w/110.,0.,1.);v=mix(c*tom,vec3(.55,.72,.9),n*n);}',
+  'precision mediump float;varying vec3 v;void main(){gl_FragColor=vec4(v,1.);}');
+const pTex=prog('attribute vec2 a;uniform mat4 VP,M;varying vec2 t;void main(){t=vec2(a.x+.5,.5-a.y);gl_Position=VP*M*vec4(a,0.,1.);}',
+  'precision mediump float;varying vec2 t;uniform sampler2D s;void main(){gl_FragColor=texture2D(s,t);}');
+const loc={a:gl.getAttribLocation(pCor,'a'),c:gl.getAttribLocation(pCor,'c'),VP:gl.getUniformLocation(pCor,'VP'),M:gl.getUniformLocation(pCor,'M'),tom:gl.getUniformLocation(pCor,'tom'),
+  q:gl.getAttribLocation(pTex,'a'),tVP:gl.getUniformLocation(pTex,'VP'),tM:gl.getUniformLocation(pTex,'M')};
+function malha(v){const b=gl.createBuffer();gl.bindBuffer(gl.ARRAY_BUFFER,b);gl.bufferData(gl.ARRAY_BUFFER,new Float32Array(v),gl.STATIC_DRAW);return{b,n:v.length/6}}
+const G={mundo:malha(cenario()),portal:malha(portal()),marco:malha(marco()),corpo:malha(corpo()),helice:malha(helice())};
+const quad=gl.createBuffer();gl.bindBuffer(gl.ARRAY_BUFFER,quad);gl.bufferData(gl.ARRAY_BUFFER,new Float32Array([-.5,-.5,.5,-.5,-.5,.5,.5,.5]),gl.STATIC_DRAW);
+function textura(){const t=gl.createTexture();gl.bindTexture(gl.TEXTURE_2D,t);
+  for(const [p,v] of [['MIN_FILTER',gl.LINEAR],['WRAP_S',gl.CLAMP_TO_EDGE],['WRAP_T',gl.CLAMP_TO_EDGE]])gl.texParameteri(gl.TEXTURE_2D,gl['TEXTURE_'+p],v);
+  gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,1,1,0,gl.RGBA,gl.UNSIGNED_BYTE,null);return t}
+const hud=$('hud'),g=hud.getContext('2d'),tela=document.createElement('canvas');tela.width=960;tela.height=540;const gt=tela.getContext('2d');
+const txHud=textura(),txTela=textura();
+function usarCor(vp){gl.useProgram(pCor);gl.uniformMatrix4fv(loc.VP,false,vp);gl.enableVertexAttribArray(loc.a);gl.enableVertexAttribArray(loc.c)}
+function peca(m,mat,tom=[1,1,1]){gl.bindBuffer(gl.ARRAY_BUFFER,m.b);gl.vertexAttribPointer(loc.a,3,gl.FLOAT,false,24,0);gl.vertexAttribPointer(loc.c,3,gl.FLOAT,false,24,12);
+  gl.uniformMatrix4fv(loc.M,false,mat);gl.uniform3fv(loc.tom,tom);gl.drawArrays(gl.TRIANGLES,0,m.n)}
+function placa(vp,mat,tx){gl.disableVertexAttribArray(loc.c);gl.useProgram(pTex);gl.uniformMatrix4fv(loc.tVP,false,vp);gl.uniformMatrix4fv(loc.tM,false,mat);
+  gl.bindTexture(gl.TEXTURE_2D,tx);gl.bindBuffer(gl.ARRAY_BUFFER,quad);gl.enableVertexAttribArray(loc.q);gl.vertexAttribPointer(loc.q,2,gl.FLOAT,false,0,0);gl.drawArrays(gl.TRIANGLE_STRIP,0,4)}
+const escala=(w,h)=>new Float32Array([w,0,0,0,0,h,0,0,0,0,1,0,0,0,0,1]);
+
+function cena(vp){
+  usarCor(vp);peca(G.mundo,M.id());
+  if(lic.i===1)peca(G.marco,M.pos(0,2,-5,performance.now()/900,.6),lic.segura?[.3,1,.45]:[.2,.8,1]);
+  if(lic.i===2)QUADRADO.forEach((p,i)=>peca(G.marco,M.pos(p[0],p[1],p[2],.78,i===lic.passo?1:.6),i===lic.passo&&!lic.fim?[1,.75,.1]:[.4,.45,.55]));
+  if(lic.i===3||!lic.i)PORTAIS.forEach(([x,y,z,a],i)=>peca(G.portal,M.pos(x,y,z,a),!lic.i?[.3,.7,1]:i<lic.passo||lic.fim?[.3,.9,.4]:i===lic.passo?[1,.75,.1]:[.55,.58,.68]));
+  if(vista!==2){
+    const s=drone().tam,m=M.pos(sim.x,sim.y,sim.z,sim.a,s),[r,f]=sim.incl;
+    // inclina o corpo conforme a velocidade
+    const rx=-f*.35,rz=-r*.35,cx=Math.cos(rx),nx=Math.sin(rx),cz=Math.cos(rz),nz=Math.sin(rz);
+    const inc=M.mul(m,M.mul(new Float32Array([1,0,0,0,0,cx,nx,0,0,-nx,cx,0,0,0,0,1]),new Float32Array([cz,nz,0,0,-nz,cz,0,0,0,0,1,0,0,0,0,1])));
+    peca(G.corpo,inc,drone().cor);
+    for(const [x,z,q] of [[-.2,-.2,1],[.2,-.2,-1],[-.2,.2,-1],[.2,.2,1]])peca(G.helice,M.mul(inc,M.pos(x,.08,z,sim.helice*q)));
+    peca(G.marco,M.pos(sim.x,.015,sim.z,sim.a,1).map((v,i)=>i===5?v*.01:i<12?v*.5*s:v),[0,.08,.02]);   // sombra
+  }
+}
+function limpar(r,gg,b){gl.clearColor(r,gg,b,1);gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT)}
+
+/* ---------- painel e tela do vídeo ---------- */
+function desenharHud(){
+  g.fillStyle='#0b111c';g.fillRect(0,0,1024,192);
+  g.font='600 34px system-ui,sans-serif';g.fillStyle='#35c9f0';
+  const real=modoAtivo!=='sim';
+  g.fillText(real?'DRONE REAL':lic.i?LICOES[lic.i]:'VOO LIVRE',24,46);
+  g.fillStyle='#e8eef8';g.font='30px monospace';
+  const alt=real?(tele.alt!=null?tele.alt/100:null):sim.y,bat=real?tele.bat:Math.round(sim.bat);
+  let t=`BAT ${bat??'--'}%  ALT ${alt!=null?(+alt).toFixed(1):'--'}m  POT ${$('pot').value}%`;
+  if(!real)t+=`  ${Math.hypot(sim.vx,sim.vz).toFixed(1)}m/s`; else if(tele.modo!==undefined)t+=`  ${tele.modo}${tele.armado?' ARMADO':''}`;
+  g.fillText(t,24,96);
+  g.fillStyle=liberado?'#4ade80':'#fbbf24';g.fillText(liberado?'● COMANDO LIBERADO':'○ segure o grip',24,136);
+  if(!real&&lic.i){g.fillStyle='#e8eef8';g.fillText(lic.i===1?`alvo ${lic.segura.toFixed(1)}/8 s`:lic.i===4?`${lic.t.toFixed(0)} s`:`${lic.passo}/${lic.i===2?4:5}  ${lic.t.toFixed(0)} s`,430,136)}
+  g.fillStyle='#8a97ad';g.font='24px system-ui,sans-serif';g.fillText(msg.slice(0,66),24,174);
+  for(const [cx,x,y] of [[830,eixos.y,eixos.th],[950,eixos.r,eixos.p]]){g.strokeStyle='#35c9f0';g.lineWidth=3;g.strokeRect(cx-50,20,100,100);g.fillStyle='#fbbf24';g.beginPath();g.arc(cx+x*44,70-y*44,9,0,7);g.fill()}
+  gl.bindTexture(gl.TEXTURE_2D,txHud);gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,hud);
+}
+let ultimoFrame=null,ultimoTempo=-1;
+function desenharTela(){
+  const f=fonteAtiva==='frame'?fonteBitmap:(video&&video.readyState>=2?video:null);
+  // só envia textura quando há quadro novo
+  if(f===ultimoFrame&&(f!==video||!video||video.currentTime===ultimoTempo)&&!novoQuadro)return;
+  ultimoFrame=f;ultimoTempo=video?video.currentTime:-1;novoQuadro=false;
+  gt.fillStyle='#05080e';gt.fillRect(0,0,960,540);
+  if(f){const w=f.displayWidth||f.videoWidth||f.width,h=f.displayHeight||f.videoHeight||f.height,k=Math.min(960/w,540/h);gt.drawImage(f,(960-w*k)/2,(540-h*k)/2,w*k,h*k)}
+  else{gt.fillStyle='#8a97ad';gt.font='30px system-ui';gt.textAlign='center';gt.fillText('Sem vídeo',480,270);gt.textAlign='left'}
+  gl.bindTexture(gl.TEXTURE_2D,txTela);
+  try{gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,tela)}catch(e){fecharVideo();tela.width=960;log('Vídeo sem permissão CORS')}
+}
+
+/* ---------- modo e ações ---------- */
+function modo(real){
+  enviar({t:'connect',driver:'nenhum'});fecharVideo();tele={};novoQuadro=true;
+  modoAtivo=real?drone().real:'sim';
+  $('bSim').classList.toggle('on',!real);$('bReal').classList.toggle('on',real);
+  for(const [id,v] of [['cReal',real],['soReal',real],['cTreino',!real],['soSim',!real]])$(id).classList.toggle('esc',!v);
+  if(real){$('pot').value=Math.min(30,+$('pot').value);$('potv').textContent=$('pot').value+'%';
+    log(modoAtivo==='video'?'Este modelo não aceita comando: só imagem, pilote no rádio.':'Drone real. Teste primeiro sem hélices, depois conecte.')}
+  else reiniciar();
+}
+async function conectar(){
+  if(modoAtivo==='sim')return;
+  const m=modoAtivo;enviar({t:'connect',driver:'nenhum'});fecharVideo();tele={};novoQuadro=true;
+  if(m==='video'&&$('fonte').value!=='mjpeg')return abrirVideo();
+  try{await ponte();if(modoAtivo!==m)return;
+    if(m==='video')return abrirVideo();
+    enviar({t:'connect',driver:m});if(m==='mavlink'&&$('url').value)abrirVideo();
+  }catch(e){log(e.message)}
+}
+function acao(a){
+  if(modoAtivo==='sim')return simAcao(a);
+  if(modoAtivo==='video')return log('Só imagem: use o rádio do drone');
+  enviar({t:a});log('Comando: '+a);
+}
+const trocarVista=()=>{vista=(vista+1)%3;log('Visão: '+VISTAS[vista])};
+function proximaLicao(){if(sim.voando)return log('Pouse antes de mudar de lição');$('licao').value=(lic.i+1)%LICOES.length;reiniciar()}
+/* ---------- entradas ---------- */
+const zm=v=>Math.abs(v)<0.12?0:(v-Math.sign(v)*0.12)/0.88;
+const mapaPadrao={y:[0,false],th:[1,true],r:[2,false],p:[3,true]};
+let mapa=JSON.parse(JSON.stringify(mapaPadrao));
+try{mapa=JSON.parse(localStorage.getItem('mapa'))||mapa}catch(e){}
+for(const [k,nome] of Object.entries({th:'Altura',y:'Giro',p:'Frente/trás',r:'Lados'})){
+  const l=document.createElement('label'),s=document.createElement('select'),c=document.createElement('input');
+  for(let i=0;i<8;i++)s.add(new Option('eixo '+i,i));
+  s.value=mapa[k][0];c.type='checkbox';c.checked=mapa[k][1];
+  const salvar=()=>{mapa[k]=[+s.value,c.checked];try{localStorage.setItem('mapa',JSON.stringify(mapa))}catch(e){}};
+  s.onchange=c.onchange=salvar;
+  l.append(nome+' ',s,' inverter ',c);const d=document.createElement('div');d.append(l);$('mapa').append(d);
+}
+
+const teclas={};
+onkeydown=e=>{if(/INPUT|SELECT/.test(e.target.tagName))return;teclas[e.code]=true;if(e.code.startsWith('Arrow')||e.code==='Space')e.preventDefault();
+  if(e.repeat)return;if(e.code==='Space')acao('takeoff');if(e.code==='KeyL')acao('land');
+  if(modoAtivo==='sim'){if(e.code==='KeyV')trocarVista();if(e.code==='KeyR')reiniciar()}};
+onkeyup=e=>teclas[e.code]=false;
+addEventListener('blur',()=>{for(const k in teclas)teclas[k]=false});
+
+const antes={};let segurando=0;
+function borda(id,ap){const b=ap&&!antes[id];antes[id]=ap;return b}
+function segurar(ap){
+  if(!ap){segurando=0;return}
+  if(!segurando)segurando=performance.now();
+  if(segurando>0&&performance.now()-segurando>1000){acao('takeoff');segurando=-1}
+}
+
+function lerEntradas(sessao){
+  let e={r:0,p:0,th:0,y:0},lib=false,xr=false;
+  if(sessao){
+    let L=null,R=null;
+    for(const s of sessao.inputSources)if(s.gamepad){if(s.handedness==='left')L=s.gamepad;if(s.handedness==='right')R=s.gamepad}
+    if(L||R){
+      xr=true;const ap=(c,i)=>!!(c&&c.buttons[i]&&c.buttons[i].pressed),ax=(c,i)=>c?zm(c.axes[i]||0):0;
+      if(ap(L,1)||ap(R,1)){lib=true;e={y:ax(L,2),th:-ax(L,3),r:ax(R,2),p:-ax(R,3)}}
+      if(borda('emg',ap(L,3)&&ap(R,3)))acao('emergency');
+      segurar(ap(R,4));
+      if(borda('B',ap(R,5)))acao('land');
+      if(borda('X',ap(L,4)))pediuRecentro=true;
+      if(borda('Y',ap(L,5))){if(modoAtivo==='sim')trocarVista();else acao('rtl')}
+      const gd=borda('gd',ap(R,0)),ge=borda('ge',ap(L,0));
+      if(modoAtivo==='sim'){if(gd)reiniciar();if(ge)proximaLicao()}
+    }
+  }
+  const pad=[...(navigator.getGamepads?navigator.getGamepads():[])].find(p=>p&&p.connected&&p.mapping!=='xr-standard');
+  $('pad').textContent=pad?pad.id+' · eixos: '+pad.axes.map(v=>v.toFixed(1)).join('  '):'Nenhum detectado (aperte um botão nele)';
+  if(pad&&!lib){
+    const bt=i=>!!(pad.buttons[i]&&pad.buttons[i].pressed);
+    if(bt(4)||$('semBotao').checked){
+      lib=true;for(const k in e){const [i,inv]=mapa[k];e[k]=zm(pad.axes[i]||0)*(inv?-1:1)}
+    }
+    if(borda('pA',bt(0))&&lib)acao('takeoff'); if(borda('pB',bt(1)))acao('land');
+  }
+  if(!lib&&(teclas.ShiftLeft||teclas.ShiftRight)){
+    lib=true;const t=(a,b)=>(teclas[a]?1:0)-(teclas[b]?1:0);
+    e={th:t('KeyW','KeyS'),y:t('KeyD','KeyA'),p:t('ArrowUp','ArrowDown'),r:t('ArrowRight','ArrowLeft')};
+  }
+  const k=$('pot').value/100;for(const n in e)e[n]*=k;
+  eixos=e;liberado=lib;
+}
+
+
+/* ---------- laço principal (tela normal e VR) ---------- */
+let ultimo=performance.now(),ultimoRc=0,ultimoHud=0;
+function passo(){
+  const agora=performance.now(),dt=Math.min(.05,(agora-ultimo)/1000);ultimo=agora;
+  lerEntradas(sessao);
+  if(modoAtivo==='sim')simular(dt);
+  else{if(agora-ultimoRc>66&&modoAtivo!=='video'){enviar({t:'rc',...eixos});ultimoRc=agora}desenharTela()}
+  if(agora-ultimoHud>100){ultimoHud=agora;desenharHud()}
+}
+const fr=()=>[Math.sin(sim.a),-Math.cos(sim.a)];
+function camera2d(){
+  const [fx,fz]=fr();
+  if(vista===0)return M.olhar([0,1.7,3.5],[sim.x*.9,sim.y*.8+.3,sim.z*.9-.5]);
+  if(vista===1)return M.olhar([sim.x-fx*2.6,sim.y+1,sim.z-fz*2.6],[sim.x+fx,sim.y+.1,sim.z+fz]);
+  return M.olhar([sim.x+fx*.2,sim.y+.08,sim.z+fz*.2],[sim.x+fx*5,sim.y+.08,sim.z+fz*5]);
+}
+function loop2d(){
+  if(sessao)return;passo();
+  const w=cv.clientWidth*Math.min(devicePixelRatio,1.5)|0,h=w*9/16|0;
+  if(w&&cv.width!==w){cv.width=w;cv.height=h}
+  gl.bindFramebuffer(gl.FRAMEBUFFER,null);gl.viewport(0,0,cv.width,cv.height);gl.enable(gl.DEPTH_TEST);
+  if(modoAtivo==='sim'){limpar(.55,.72,.9);cena(M.mul(M.persp(vista===2?1.6:1.05,16/9,.05,200),camera2d()))}
+  else{limpar(0,0,0);gl.disable(gl.DEPTH_TEST);placa(M.id(),escala(2,2),txTela)}
+  requestAnimationFrame(loop2d);
+}
+function zerar(){enviar({t:'rc',r:0,p:0,th:0,y:0})}
+document.addEventListener('visibilitychange',()=>{if(document.hidden&&!sessao)zerar()});
+
+async function entrarVR(){
+  if(!navigator.xr||!await navigator.xr.isSessionSupported('immersive-vr').catch(()=>false))return log('VR indisponível aqui. No Quest, abra por https.');
+  try{
+    const s=await navigator.xr.requestSession('immersive-vr',{optionalFeatures:['local-floor']});
+    await gl.makeXRCompatible();
+    s.updateRenderState({baseLayer:new XRWebGLLayer(s,gl,{antialias:true}),depthNear:.05,depthFar:200});
+    let ref,chao=true;
+    try{ref=await s.requestReferenceSpace('local-floor')}catch(e){ref=await s.requestReferenceSpace('local');chao=false}
+    let ancora=null;pediuRecentro=true;sessao=s;
+    s.onend=()=>{sessao=null;zerar();ultimo=performance.now();requestAnimationFrame(loop2d)};
+    s.onvisibilitychange=()=>{if(s.visibilityState!=='visible')zerar()};
+    const quadro=(t,frame)=>{
+      s.requestAnimationFrame(quadro);passo();
+      const pose=frame.getViewerPose(ref);if(!pose)return;
+      const hm=pose.transform.matrix,p=pose.transform.position;
+      if(!ancora||pediuRecentro){pediuRecentro=false;let fx=-hm[8],fz=-hm[10];const n=Math.hypot(fx,fz)||1;
+        ancora={x:p.x,y:p.y,z:p.z,a:Math.atan2(fx/n,-fz/n)}}
+      const [ax,az]=[Math.sin(ancora.a),-Math.cos(ancora.a)];
+      // "rig": para onde o piloto é levado dentro do cenário
+      let rig=M.pos(0,chao?0:1.6,0);
+      if(modoAtivo==='sim'&&vista){
+        const [fx,fz]=fr(),r=vista===1?-2.6:.2,h=vista===1?.8:.08;
+        rig=M.mul(M.pos(sim.x+fx*r,sim.y+h,sim.z+fz*r,sim.a),M.pos(-ancora.x,-ancora.y,-ancora.z));
+      }
+      const vr=M.inv(rig);
+      const L=s.renderState.baseLayer;gl.bindFramebuffer(gl.FRAMEBUFFER,L.framebuffer);gl.enable(gl.DEPTH_TEST);
+      if(modoAtivo==='sim')limpar(.55,.72,.9);else limpar(.02,.03,.05);
+      const mt=M.mul(M.pos(ancora.x+ax*2.2,ancora.y,ancora.z+az*2.2,ancora.a),escala(2.8,1.575));
+      const mh=M.mul(M.pos(ancora.x+ax*1.5,ancora.y-.65,ancora.z+az*1.5,ancora.a),escala(1.2,.225));
+      for(const v of pose.views){
+        const q=L.getViewport(v);gl.viewport(q.x,q.y,q.width,q.height);
+        const cab=M.mul(v.projectionMatrix,v.transform.inverse.matrix);
+        gl.enable(gl.DEPTH_TEST);
+        if(modoAtivo==='sim')cena(M.mul(cab,vr));
+        gl.disable(gl.DEPTH_TEST);
+        if(modoAtivo!=='sim')placa(cab,mt,txTela);
+        placa(cab,mh,txHud);
+      }
+    };
+    s.requestAnimationFrame(quadro);
+  }catch(e){log('VR: '+e.message)}
+}
+
+/* ---------- botões ---------- */
+$('vr').onclick=entrarVR;$('bSim').onclick=()=>modo(false);$('bReal').onclick=()=>modo(true);
+$('conectar').onclick=$('abrir').onclick=conectar;
+$('buscar').onclick=async()=>{try{await ponte();enviar({t:'scan'})}catch(e){log(e.message)}};
+$('drone').onchange=()=>{ficha();modo(modoAtivo!=='sim')};
+$('licao').onchange=reiniciar;$('reiniciar').onclick=reiniciar;$('vista').onclick=trocarVista;
+$('pot').oninput=()=>$('potv').textContent=$('pot').value+'%';
+for(const [id,a] of [['decolar','takeoff'],['pousar','land'],['rtl','rtl'],['desarmar','disarm'],['emerg','emergency']])
+  $(id).onclick=()=>{if(a!=='emergency'||modoAtivo==='sim'||confirm('Cortar os motores? O drone vai cair.'))acao(a)};
+document.addEventListener('click',e=>{if(e.target.tagName==='BUTTON')e.target.blur()});
+ficha();reiniciar();desenharHud();requestAnimationFrame(loop2d);
+</script>
+</body>
+</html>
