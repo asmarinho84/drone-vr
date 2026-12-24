@@ -66,3 +66,7 @@ O analógico de giro tem prioridade. Teste primeiro no simulador: o atraso do v�
 Cada modelo tem balanço, inércia e resposta próprios. Mini, Neo, Tello e Pixhawk seguram a posição;
 FPV e brinquedos deslizam quando você solta o analógico. Há efeito solo, sacudida ao descer reto e rápido
 e, com "Vento" marcado, rajadas. Os valores são aproximações para treino, não dados de fabricante.
+
+## Modelos 3D
+Neo, Mini 4K, Tello, Pixhawk, hexacóptero ArduPilot, E58, V88, K417 e E88 Pro têm modelo próprio no
+simulador (aproximados, sem logotipos, ampliados para enxergar bem). FPV, S20/S29 e genérico usam o modelo simples.

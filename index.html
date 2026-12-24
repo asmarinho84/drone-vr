@@ -198,11 +198,14 @@ const DRONES={
  mini:{n:'DJI Mini 4K / 2 SE (só simulador)',real:'video',vel:10,sobe:3,giro:1.7,resp:2.2,vento:.6,bat:1800,cor:[.6,.63,.68],tam:1,d:'No real, pilote no rádio original; o app só mostra imagem.'},
  neo:{n:'DJI Neo (só simulador)',real:'video',vel:8,sobe:2,giro:1.9,resp:2.4,vento:1.1,bat:1080,cor:[.88,.89,.9],tam:.7,d:'Pequeno e leve, sente o vento. No real, use DJI Fly ou o controle DJI.'},
  pix:{n:'Pixhawk / ArduPilot',real:'mavlink',vel:8,sobe:2.5,giro:1.5,resp:1.8,vento:.4,bat:900,cor:[.95,.55,.1],tam:1.4,d:'Mais pesado, demora a parar. Controle real por MAVLink.'},
+ hexa:{n:'Hexacóptero ArduPilot',real:'mavlink',vel:9,sobe:2.5,giro:1.3,resp:1.6,vento:.3,bat:1200,cor:[.2,.2,.22],tam:1.6,d:'Grande e pesado. Controle real por MAVLink.'},
  fpv:{n:'FPV 5 polegadas (só simulador)',real:'video',vel:22,sobe:9,giro:3.6,resp:2.8,vento:.3,bat:240,cor:[.15,.85,.5],tam:1,d:'Muito rápido. Treino em modo estabilizado, não acro.'},
- uav:{n:'Brinquedo: app WiFi UAV (E58, K417, V88)',real:'uav',vel:4,sobe:1.5,giro:2.2,resp:1.7,vento:2,bat:480,cor:[.55,.35,.95],tam:.8,d:'Drone barato que usa o app WiFi UAV.'},
+ uav:{n:'Eachine E58 (app WiFi UAV)',real:'uav',vel:4,sobe:1.5,giro:2.2,resp:1.7,vento:2,bat:480,cor:[.55,.35,.95],tam:.8,d:'Drone barato que usa o app WiFi UAV.'},
+ v88:{n:'V88 (app WiFi UAV)',real:'uav',vel:4,sobe:1.5,giro:2.2,resp:1.7,vento:1.8,bat:540,cor:[.3,.32,.35],tam:.8,d:'Drone barato que usa o app WiFi UAV.'},
+ k417:{n:'Karuisrc K417 (app WiFi UAV)',real:'uav',vel:4.5,sobe:1.6,giro:2.2,resp:1.8,vento:1.7,bat:540,cor:[.24,.3,.45],tam:.85,d:'Drone barato que usa o app WiFi UAV.'},
  s2x:{n:'Brinquedo: HiTurbo S20 / Loiley S29',real:'s2x',vel:5,sobe:1.6,giro:2,resp:1.9,vento:1.6,bat:600,cor:[.2,.7,.9],tam:.9,d:'App com.vison.macrochip.'},
- kyufo:{n:'Brinquedo: app RC UFO / KY UFO (E88)',real:'kyufo',vel:4,sobe:1.5,giro:2.2,resp:1.7,vento:2,bat:480,cor:[.95,.8,.2],tam:.8,d:'Vídeo precisa do ffmpeg na ponte.'},
- wificam:{n:'Brinquedo: app WIFI_CAM (E88 / E58)',real:'wificam',vel:4,sobe:1.5,giro:2.2,resp:1.7,vento:2,bat:480,cor:[.9,.4,.7],tam:.8,d:'Drone barato que usa o app WIFI_CAM.'},
+ kyufo:{n:'E88 Pro (app RC UFO / KY UFO)',real:'kyufo',vel:4,sobe:1.5,giro:2.2,resp:1.7,vento:2,bat:480,cor:[.95,.8,.2],tam:.8,d:'Vídeo precisa do ffmpeg na ponte.'},
+ wificam:{n:'E88 / E58 (app WIFI_CAM)',real:'wificam',vel:4,sobe:1.5,giro:2.2,resp:1.7,vento:2,bat:480,cor:[.9,.4,.7],tam:.8,d:'Drone barato que usa o app WIFI_CAM.'},
  brinq:{n:'Genérico / brinquedo',real:'video',vel:3.5,sobe:1.5,giro:2.2,resp:1.6,vento:2.2,bat:420,cor:[.9,.2,.25],tam:.7,d:'Sofre muito com vento e derrapa. No real, só imagem.'}
 };
 const LICOES=['Voo livre','1. Pairar no alvo (8 s)','2. Quadrado (4 pontos)','3. Cinco portais','4. Pouso de precisão no H'];
@@ -266,6 +269,8 @@ function bater(texto){
 const FISICA={
   tello:  {inc:25,tau:.16,trava:1.2,bal:.35,alt:.05}, mini:{inc:30,tau:.14,trava:2.0,bal:.14,alt:.02},
   neo:    {inc:25,tau:.13,trava:1.4,bal:.30,alt:.04}, pix: {inc:30,tau:.28,trava:1.6,bal:.18,alt:.03},
+  hexa: {inc:25,tau:.34,trava:1.5,bal:.12,alt:.02}, v88: {inc:15,tau:.23,trava:0,bal:.30,alt:.07},
+  k417:   {inc:16,tau:.22,trava:0,bal:.27,alt:.07},
   fpv:    {inc:45,tau:.07,trava:0,  bal:.20,alt:.04}, uav: {inc:15,tau:.24,trava:0,  bal:.32,alt:.08},
   s2x:    {inc:17,tau:.20,trava:0,  bal:.28,alt:.07}, kyufo:{inc:15,tau:.24,trava:0, bal:.32,alt:.08},
   wificam:{inc:15,tau:.24,trava:0,  bal:.32,alt:.08}, brinq:{inc:14,tau:.26,trava:0, bal:.40,alt:.10}};
@@ -544,6 +549,231 @@ function placa(vp,mat,tx){gl.disableVertexAttribArray(loc.c);gl.useProgram(pTex)
   gl.bindTexture(gl.TEXTURE_2D,tx);gl.bindBuffer(gl.ARRAY_BUFFER,quad);gl.enableVertexAttribArray(loc.q);gl.vertexAttribPointer(loc.q,2,gl.FLOAT,false,0,0);gl.drawArrays(gl.TRIANGLE_STRIP,0,4)}
 const escala=(w,h)=>new Float32Array([w,0,0,0,0,h,0,0,0,0,1,0,0,0,0,1]);
 
+/* ---------- modelos 3D dos drones (feitos a partir das folhas de referência) ----------
+   medidas em mm, frente = -Z. Vértice: posição, normal, cor, brilho (negativo = luz própria) */
+const pDr=prog('attribute vec3 a,n,c;attribute float g;uniform mat4 VP,M;varying vec3 v;void main(){vec4 w=M*vec4(a,1.);gl_Position=VP*w;'+
+ 'vec3 N=normalize(mat3(M[0].xyz,M[1].xyz,M[2].xyz)*n),L=normalize(vec3(.4,.82,.4));if(!(dot(N,N)>0.))N=vec3(0.,1.,0.);'+
+ 'vec3 k=c*(.42+.5*max(dot(N,L),0.)+.16*(N.y*.5+.5))+max(g,0.)*pow(max(dot(N,normalize(L+vec3(0.,.35,.9))),0.),22.);v=g<0.?c:k;}',
+ 'precision mediump float;varying vec3 v;uniform float al;void main(){gl_FragColor=vec4(v,al);}');
+const ld={a:gl.getAttribLocation(pDr,'a'),n:gl.getAttribLocation(pDr,'n'),c:gl.getAttribLocation(pDr,'c'),g:gl.getAttribLocation(pDr,'g'),
+  VP:gl.getUniformLocation(pDr,'VP'),M:gl.getUniformLocation(pDr,'M'),al:gl.getUniformLocation(pDr,'al')};
+const cor=h=>[0,2,4].map(i=>parseInt(h.substr(i,2),16)/255);
+function obra(){
+  const V=[];
+  const sub=(a,b)=>[a[0]-b[0],a[1]-b[1],a[2]-b[2]],vet=(a,b)=>[a[1]*b[2]-a[2]*b[1],a[2]*b[0]-a[0]*b[2],a[0]*b[1]-a[1]*b[0]],
+    uni=a=>{const l=Math.hypot(...a)||1;return a.map(x=>x/l)};
+  const pt=(p,n,c,g)=>V.push(...p,...n,...c,g);
+  const tri=(a,b,c,k,g=.1)=>{const n=uni(vet(sub(b,a),sub(c,a)));pt(a,n,k,g);pt(b,n,k,g);pt(c,n,k,g)};
+  const face=(ps,k,g)=>{for(let i=1;i<ps.length-1;i++)tri(ps[0],ps[i],ps[i+1],k,g)};
+  // malha entre anéis de pontos, com normais suaves
+  function pele(an,k,g,tampas=true){
+    const R=an.length,S=an[0].length;
+    const nor=an.map((r,i)=>r.map((p,j)=>uni(vet(sub(an[Math.min(R-1,i+1)][j],an[Math.max(0,i-1)][j]),sub(r[(j+1)%S],r[(j+S-1)%S])))));
+    const cen=an.map(r=>r.reduce((s,p)=>[s[0]+p[0]/S,s[1]+p[1]/S,s[2]+p[2]/S],[0,0,0]));
+    // aponta as normais para fora
+    let soma=0;for(let i=0;i<R;i++)for(let j=0;j<S;j++){const d=sub(an[i][j],cen[i]);soma+=d[0]*nor[i][j][0]+d[1]*nor[i][j][1]+d[2]*nor[i][j][2]}
+    const s=soma<0?-1:1,N=(i,j)=>nor[i][j].map(x=>x*s);
+    for(let i=0;i<R-1;i++)for(let j=0;j<S;j++){const m=(j+1)%S;
+      for(const [a,b] of [[i,j],[i+1,j],[i+1,m],[i,j],[i+1,m],[i,m]])pt(an[a][b],N(a,b),k,g)}
+    if(tampas)for(const [i,v] of [[0,1],[R-1,R-2]]){const n=uni(sub(cen[i],cen[v]));
+      for(let j=0;j<S;j++){pt(cen[i],n,k,g);pt(an[i][j],n,k,g);pt(an[i][(j+1)%S],n,k,g)}}
+  }
+  const sup=(t,e)=>{const c=Math.cos(t),s=Math.sin(t);return[Math.sign(c)*Math.abs(c)**(2/e),Math.sign(s)*Math.abs(s)**(2/e)]};
+  // carcaça: seções [z, meia largura, y de baixo, y de cima]
+  const carcaca=(secs,k,g=.25,e=4,S=20)=>pele(secs.map(([z,w,a,b])=>Array.from({length:S},(_,j)=>{const [c,s]=sup(j/S*6.2832,e);return[c*w,(a+b)/2+s*(b-a)/2,z]})),k,g);
+  // barra de p0 a p1 com seção largura x altura (e=2 redonda, e=6 quadrada)
+  function barra(p0,p1,w0,h0,k,g=.15,e=2,w1=w0,h1=h0,S=10){
+    const d=uni(sub(p1,p0)),u=uni(vet(Math.abs(d[1])>.9?[1,0,0]:[0,1,0],d)),v=vet(d,u);
+    pele([[p0,w0,h0],[p1,w1,h1]].map(([p,w,h])=>Array.from({length:S},(_,j)=>{const [c,s]=sup((j+.5)/S*6.2832,e);return p.map((x,i)=>x+u[i]*c*w/2+v[i]*s*h/2)})),k,g);
+  }
+  const cil=(x,y0,y1,z,r,k,g=.2,r1=r,S=14)=>barra([x,y0,z],[x,y1,z],r*2,r*2,k,g,2,r1*2,r1*2,S);
+  const bloco=(x,y,z,w,h,d,k,g=.15,e=6)=>barra([x,y,z-d/2],[x,y,z+d/2],w,h,k,g,e,w,h,16);
+  // anel deitado (protetor de hélice)
+  function anel(x,y,z,R,w,h,k,g=.2,a0=0,a1=6.2832){
+    const n=Math.max(6,Math.round((a1-a0)*5)),S=8;
+    pele(Array.from({length:n+1},(_,i)=>{const a=a0+(a1-a0)*i/n;return Array.from({length:S},(_,j)=>{const t=(j+.5)/S*6.2832,r=R+Math.cos(t)*w/2;return[x+Math.cos(a)*r,y+Math.sin(t)*h/2,z+Math.sin(a)*r]})}),k,g,a1-a0<6.2);
+  }
+  // lente apontada para a frente (-Z)
+  const lente=(x,y,z,r)=>{barra([x,y,z],[x,y,z-r*.35],r*2,r*2,cor('15171a'),.3,2,r*1.9,r*1.9,16);
+    barra([x,y,z-r*.35],[x,y,z-r*.5],r*1.35,r*1.35,cor('1c2b4a'),.9,2,r*1.1,r*1.1,16);
+    barra([x-r*.2,y+r*.2,z-r*.5],[x-r*.2,y+r*.2,z-r*.55],r*.3,r*.3,cor('9fc4ff'),-1,2,r*.3,r*.3,8)};
+  const pronto=()=>{const b=gl.createBuffer();gl.bindBuffer(gl.ARRAY_BUFFER,b);gl.bufferData(gl.ARRAY_BUFFER,new Float32Array(V),gl.STATIC_DRAW);
+    let miny=1e9,raio=0;for(let i=0;i<V.length;i+=10){miny=Math.min(miny,V[i+1]);raio=Math.max(raio,Math.hypot(V[i],V[i+2]))}return{b,n:V.length/10,miny,raio}};
+  return{V,tri,face,carcaca,barra,cil,bloco,anel,lente,pronto};
+}
+/* hélice: pás com largura variável, leve torção e ponta colorida */
+function heliceD(r,pas,k,ponta){
+  const o=obra();
+  for(let i=0;i<pas;i++){
+    const a=i/pas*6.2832,c=Math.cos(a),s=Math.sin(a);
+    const P=(u,v,y)=>[u*c-v*s,y,u*s+v*c];
+    const perfil=[[.08,.06],[.22,.17],[.42,.2],[.65,.16],[.86,.11],[.93,.085],[1,.03]];
+    for(let j=0;j<perfil.length-1;j++){
+      const [u0,w0]=perfil[j],[u1,w1]=perfil[j+1];
+      o.face([P(u0*r,w0*r*.55,w0*r*.12),P(u1*r,w1*r*.55,w1*r*.12),P(u1*r,-w1*r*.45,-w1*r*.12),P(u0*r,-w0*r*.45,-w0*r*.12)],j>=4&&ponta?ponta:k,.3);
+    }
+  }
+  o.cil(0,-r*.05,r*.07,0,r*.09,cor('2a2c30'),.4);
+  return o.pronto();
+}
+function disco(r,k){const o=obra();for(let i=0;i<24;i++){const a=i/24*6.2832,b=(i+1)/24*6.2832;
+  o.tri([0,0,0],[Math.cos(b)*r,0,Math.sin(b)*r],[Math.cos(a)*r,0,Math.sin(a)*r],k,0)}return o.pronto()}
+const montar=(o,motores,r,pas,k,ponta,escala)=>({corpo:o.pronto(),motores,h:heliceD(r,pas,k,ponta),d:disco(r,k),k:escala});
+/* motor: base escura, anel metálico, eixo */
+function motor(o,x,y,z,r,base){o.cil(x,y-r*.9,y-r*.1,z,r,base);o.cil(x,y-r*.1,y+r*.55,z,r*.95,cor('b9bdc3'),.7);o.cil(x,y+r*.55,y+r*.8,z,r*.7,cor('33363b'),.4);o.cil(x,y+r*.8,y+r*1.15,z,r*.14,cor('8a8e94'),.6)}
+
+/* ----- DJI Neo ----- */
+function drNeo(){
+  const o=obra(),br=cor('dfe2e6'),br2=cor('c6cad0'),pr=cor('17191c'),motores=[];
+  for(const sx of [-1,1])for(const sz of [-1,1]){
+    const x=sx*46,z=sz*34;
+    o.anel(x,0,z,33,4,15,br,.35);o.anel(x,9,z,32,3,3,br,.35);o.anel(x,10,z,19,2.2,2.2,br,.3);
+    for(let i=0;i<3;i++){const a=i*2.094+(sz<0?-1.57:1.57),px=x+Math.cos(a)*32,pz=z+Math.sin(a)*32;
+      o.barra([x,11,z],[px,9,pz],3,2.6,br,.3,4);o.barra([x,-8,z],[px,-5,pz],4,3,br2,.2,4)}
+    o.cil(x,9,12.5,z,5.5,br,.35);o.cil(x,-9,0,z,7,pr,.35);o.cil(x,0,2,z,5,cor('6b6f75'),.6);
+    motores.push([x,3,z,sx*sz]);
+  }
+  o.carcaca([[-66,17,-17,19],[-60,21,-21,23],[-30,22,-21,24],[10,20,-20,22],[45,18,-19,17],[62,15,-16,12],[66,10,-12,7]],br,.35,3.4,28);
+  for(const sx of [-1,1])for(const sz of [-1,1])o.barra([sx*16,0,sz*16],[sx*30,0,sz*26],16,8,br,.3,4,10,5);
+  o.bloco(0,1,-64,27,32,8,pr,.5,5);o.lente(0,0,-67,11);                    // câmera
+  o.bloco(0,23.4,-28,24,2,34,br2,.25);                                   // painel de botões
+  o.bloco(0,24.8,-39,11,1.2,6,cor('eef0f3'),.4);
+  for(let i=0;i<3;i++)for(let j=0;j<2;j++)o.cil(-7+i*7,24,25,-28+j*7,1.6,cor('6d7278'),.3);
+  for(let i=0;i<4;i++)o.cil(-6+i*4,24,25,-14,.9,cor('6d7278'),.3);
+  o.bloco(0,19.5,44,12,1.5,9,br2,.3);
+  o.bloco(0,-2,66,11,5,2,pr,.3);o.bloco(0,9,66,9,2,1.6,cor('5b6066'));       // porta USB-C
+  for(const sx of [-1,1]){o.cil(sx*8,-23,-20,-4,4.5,pr,.8);o.cil(sx*13,-26,-20,48,3,br2)}
+  o.bloco(0,-21.5,-20,14,1.5,7,pr,.6);
+  return montar(o,motores,28,3,cor('34373c'),null,.0027);
+}
+/* ----- dobráveis (Mini, V88, K417, E58, E88) ----- */
+function dobravel(c){
+  const o=obra(),corpo=cor(c.corpo),braco=cor(c.braco||c.corpo),pr=cor('17191c'),[mx,zf,zt]=c.motor,[w,zn,zr]=c.tam,motores=[];
+  o.carcaca([[zn,w*.62,-6,15],[zn+9,w*.92,-12,20],[zn+34,w,-17,23],[zn*.15,w*.9,-18,24],[zr*.4,w,-18,23],[zr-18,w*.9,-16,19],[zr,w*.55,-10,12]],corpo,.3,5,28);
+  o.carcaca([[zn+32,w*.62,21,25],[zn+48,w*.7,22,27.5],[zr-30,w*.68,21,26],[zr-14,w*.5,17,21]],cor(c.topo||c.corpo),.35,4,20);
+  for(const sx of [-1,1]){
+    for(const frente of [true,false]){
+      const x=sx*mx,z=frente?zf:zt,y=frente?12:-7,raiz=frente?[sx*w*.8,9,zn*.45]:[sx*w*.75,-9,zr*.5];
+      const meio=[raiz[0]+(x-raiz[0])*.22,y,raiz[2]+(z-raiz[2])*.22];
+      o.barra(raiz,meio,17,13,braco,.2,6,14,10);o.barra(meio,[x,y,z],14,9,braco,.2,6,12,8);
+      o.cil(raiz[0],raiz[1]-9,raiz[1]+8,raiz[2],6,braco);o.cil(x,y-7,y+2,z,12,braco);
+      motor(o,x,y+9,z,10,braco);
+      const P=t=>meio.map((v,i)=>v+([x,y,z][i]-v)*t);
+      if(c.faixa){const a=P(.2),b=P(.34);a[1]+=.6;b[1]+=.6;o.barra(a,b,14.6,9.6,cor(c.faixa),.3,6)}
+      if(c.furos)for(let i=0;i<4;i++)for(const d of [-2.6,2.6]){const q=P(.45+i*.1);o.cil(q[0],q[1]+3.6,q[1]+5,q[2]+d,1.3,pr,0,1.3,6)}
+      if(frente){o.barra([x,y-5,z],[x+sx*2,-31,z],9,11,braco,.2,4,5,7);o.cil(x+sx*2,-33,-31,z,3.5,pr)}
+      else o.cil(x,y-13,y-7,z,5,pr);
+      motores.push([x,y+19,z,sx*(frente?-1:1)]);
+    }
+    o.bloco(sx*w*.93,6,zr*.25,3,6,22,pr,.5);o.cil(sx*w*.45,-22,-17,zr-30,3,pr);
+  }
+  for(let i=0;i<5;i++)o.bloco(0,-18.6,zr*.05+i*9,w*1.1,1.4,4,pr,.2);              // respiros
+  // suporte e câmera
+  const zc=zn+3;
+  o.bloco(0,-11,zc+14,30,6,22,pr,.3);
+  for(const sx of [-1,1])o.barra([sx*17,-11,zc+12],[sx*17,-21,zc],5,7,braco,.3,4);
+  o.cil(0,-13,-9,zc+2,7,braco,.4);
+  o.bloco(0,-22,zc-1,29,22,19,cor('24262a'),.45,5);
+  if(c.cameras===3){o.lente(-7,-17,zc-10.5,5);o.lente(7,-17,zc-10.5,5);o.lente(0,-27,zc-10.5,6)}else o.lente(0,-22,zc-10.5,8.5);
+  if(c.leds)for(const sx of [-1,1]){o.cil(sx*w*.5,3,9,zn+1,4.2,cor('2a2c30'));o.barra([sx*w*.5,8,zn],[sx*w*.5,8,zn-2.6],6,6,cor('fdfcea'),-1,2)}
+  if(c.barraLuz){o.bloco(0,8,zn+1,w*1.3,9,6,cor(c.barraLuz),-1,3);for(const sx of [-1,1])o.barra([sx*w*.62,8,zn+2],[sx*w*.93,9,zn+16],4,7,cor(c.barraLuz),-1,4)}
+  if(c.sensores)for(const sx of [-1,1])o.bloco(sx*w*.45,9,zn+.6,14,9,3,pr,.8,4);
+  if(c.grade)for(let i=0;i<4;i++)o.bloco(0,1+i*3.4,zn-.4,w*.6,1.5,2,pr,.2);
+  if(c.botao){o.cil(0,26,28.4,-6,6,cor(c.faixa||'8b9097'),.4);o.cil(0,28,28.8,-6,4.5,corpo,.3)}
+  if(c.seta)for(let i=0;i<3;i++){const z=10+i*7;for(const sx of [-1,1])o.barra([0,28,z],[sx*6,27.6,z+5],2,1.4,cor(c.seta),.5,6)}
+  if(c.radar){o.bloco(0,30,-22,20,8,22,pr,.3);o.bloco(0,41,-22,30,17,26,corpo,.35,4);o.lente(0,41,-35,6.5);o.cil(0,49,51,-20,4,pr,.6)}
+  o.bloco(0,3,zr+.3,12,5,2,pr,.4);
+  return montar(o,motores,c.r,2,cor(c.pa),c.ponta?cor(c.ponta):null,c.k||.0022);
+}
+const drMini=()=>dobravel({corpo:'d9dbde',topo:'e4e6e9',motor:[103,-76,88],tam:[37,-74,72],r:63,pa:'474a50',ponta:'e8964a',sensores:1,k:.0022});
+const drE58=()=>dobravel({corpo:'555a61',braco:'4a4f56',motor:[82,-70,76],tam:[34,-68,66],r:55,pa:'3a3d43',ponta:'c9a45c',faixa:'c9a45c',furos:1,leds:1,grade:1,botao:1,seta:'e8eaed'});
+const drV88=()=>dobravel({corpo:'4a4d52',braco:'3f4247',motor:[86,-72,78],tam:[33,-70,66],r:56,pa:'393c41',ponta:'9aa0a6',faixa:'e8772e',furos:1,leds:1,radar:1,botao:1});
+const drK417=()=>dobravel({corpo:'3d4e72',braco:'364566',motor:[98,-74,84],tam:[35,-70,68],r:60,pa:'53565c',ponta:'d9483b',cameras:3,barraLuz:'55c8ff',botao:1});
+const drE88=()=>dobravel({corpo:'54575c',braco:'484b50',motor:[91,-72,80],tam:[34,-69,67],r:57,pa:'3b3e43',ponta:'c3c7cc',faixa:'c9b48c',furos:1,leds:1,grade:1,botao:1,seta:'c9b48c'});
+/* ----- DJI / Ryze Tello ----- */
+function drTello(){
+  const o=obra(),branco=cor('f1f2f4'),cinza=cor('44474d'),pr=cor('17191c'),motores=[];
+  o.carcaca([[-47,14,-13,6],[-40,19,-15,8],[20,20,-15,8],[46,18,-13,6]],cinza,.25,5,24);
+  o.carcaca([[-48,15,3,11],[-40,20,5,17],[-5,21,6,19],[35,20,6,17],[46,17,4,11]],branco,.45,4,24);
+  for(const sx of [-1,1])for(const sz of [-1,1]){
+    const x=sx*45,z=sz*42,fora=Math.atan2(sz,sx);
+    o.barra([sx*17,-5,sz*20],[x,-4,z],5,7,cinza,.2,4);o.barra([sx*17,-9,sz*6],[x,-9,z],3.5,3.5,cinza);
+    o.cil(x,-20,-3,z,6.5,cinza);o.cil(x,-3,10,z,5,cor('c4c8ce'),.8);o.cil(x,10,14,z,1.4,pr);
+    o.anel(x,3,z,40,3.6,5,cinza,.2,fora-1.85,fora+1.85);
+    for(const d of [-1.2,0,1.2])o.barra([x,-5,z],[x+Math.cos(fora+d)*40,3,z+Math.sin(fora+d)*40],2.6,3,cinza,.2,4);
+    motores.push([x,13,z,sx*sz]);
+  }
+  o.bloco(0,-3,-47,24,17,5,pr,.4,4);o.lente(-2,-3,-49,6);o.bloco(8,-2,-50,2.2,5,1,cor('5dff6a'),-1);
+  for(let i=-2;i<=2;i++)o.bloco(i*6,-15.6,4,2.6,1.4,44,pr);
+  o.cil(-7,-18,-14,34,4,pr,.8);o.cil(7,-18,-14,34,4,pr,.8);o.bloco(0,-4,47,13,5,2,pr);
+  return montar(o,motores,37,2,cor('3c3f45'),null,.0027);
+}
+/* ----- Pixhawk quad e hexacóptero ArduPilot ----- */
+function drArdu(hexa){
+  const o=obra(),carb=cor('41454d'),pr=cor('141518'),verm=cor('b3282d'),ouro=cor('c9a227'),met=cor('9aa0a8'),motores=[];
+  const R=hexa?400:225,esp=hexa?16:14;
+  const angulos=hexa?[0,60,120,180,240,300]:[45,135,225,315];
+  angulos.forEach((g,i)=>{
+    const a=g*Math.PI/180,x=Math.cos(a)*R,z=Math.sin(a)*R;
+    o.barra([Math.cos(a)*50,0,Math.sin(a)*50],[x,0,z],esp*1.25,esp,carb,.35,hexa?2:5);
+    o.barra([Math.cos(a)*75,0,Math.sin(a)*75],[Math.cos(a)*105,0,Math.sin(a)*105],esp*1.9,esp*1.6,hexa?pr:met,.3,6);
+    if(hexa)o.barra([Math.cos(a)*105,0,Math.sin(a)*105],[Math.cos(a)*125,0,Math.sin(a)*125],esp*1.6,esp*1.5,verm,.3,4);
+    for(const [d,k] of [[-6,verm],[6,pr]]){const px=-Math.sin(a)*d,pz=Math.cos(a)*d;o.barra([px,esp*.6,pz],[x*.93+px,esp*.6,z*.93+pz],3,3,k,.3,2,3,3,6)}
+    o.cil(x,4,12,z,28,carb);motor(o,x,35,z,25,pr);
+    if(!hexa)o.barra([x,-4,z],[x,-48,z],18,8,carb,.2,6,8,6);
+    motores.push([x,66,z,i%2?1:-1]);
+  });
+  const lados=hexa?6:8,poli=(y,r)=>Array.from({length:lados},(_,i)=>{const a=(i+.5)/lados*6.2832;return[Math.cos(a)*r,y,Math.sin(a)*r]});
+  for(const y of [hexa?18:12,hexa?-22:-18]){const r=hexa?125:95,a=poli(y+4,r),b=poli(y-4,r);o.face(a,carb,.3);o.face(b,pr,.1);
+    for(let i=0;i<lados;i++){const j=(i+1)%lados;o.face([a[i],a[j],b[j],b[i]],carb,.2)}}
+  for(const sx of [-1,1])for(const sz of [-1,1])o.cil(sx*48,-18,14,sz*48,6,met,.6);
+  // controladora
+  const yc=hexa?22:16;
+  o.bloco(0,yc+18,0,hexa?100:62,30,hexa?135:100,pr,.5,8);o.bloco(0,yc+34,-6,hexa?70:44,2,hexa?80:60,cor('26282d'),.6,8);
+  o.cil(0,yc+34,yc+37,14,7,cor('d8dbe0'),.8);
+  for(const sx of [-1,1])for(let i=0;i<4;i++)o.bloco(sx*(hexa?36:22),yc+35,-22+i*16,10,3,9,ouro,.8);
+  // GPS no mastro e antena
+  const gx=hexa?0:65,gz=hexa?95:75,gy=hexa?150:105;
+  o.cil(gx,yc,gy,gz,4,pr,.5);o.cil(gx,gy,gy+18,gz,hexa?48:36,cor('33363c'),.6);o.cil(gx,gy+18,gy+22,gz,hexa?36:27,pr,.6);o.anel(gx,gy+22,gz,hexa?22:17,3,1.5,cor('e8eaee'),.4);
+  for(const sx of hexa?[-1,1]:[-1]){o.cil(sx*75,yc,yc+(hexa?120:80),gz-10,4,pr,.4);o.cil(sx*75,yc+(hexa?75:45),yc+(hexa?125:85),gz-10,6,pr,.4)}
+  // bateria
+  const yb=hexa?-62:-48;
+  o.bloco(0,yb,10,hexa?150:80,hexa?60:40,hexa?190:135,cor('d9dbdf'),.3,8);
+  for(const z of [-25,45])o.bloco(0,yb,z,(hexa?150:80)+3,(hexa?60:40)+3,14,pr,.2,8);
+  o.barra([18,yb,78],[34,yb+30,70],6,6,verm,.3);o.bloco(36,yb+34,68,16,11,14,ouro,.5);
+  if(hexa){
+    for(const sx of [-1,1]){o.barra([sx*90,-25,0],[sx*230,-305,0],22,22,carb,.3,2);o.barra([sx*230,-310,-190],[sx*230,-310,190],20,20,carb,.3,2);
+      for(const z of [-190,190])o.cil(sx*230,-322,-298,z,15,pr);o.bloco(sx*130,-105,0,30,34,40,pr,.3)}
+    o.bloco(0,-105,-110,110,10,70,pr);o.cil(0,-175,-105,-120,14,carb,.4);
+    o.barra([-55,-175,-120],[55,-175,-120],14,14,carb,.4);o.bloco(0,-218,-128,95,70,80,cor('24262a'),.4,5);
+    o.barra([0,-218,-165],[0,-218,-205],62,62,pr,.4,2,56,56,18);o.lente(0,-218,-205,26);
+  }else{
+    for(const sx of [-1,1]){o.barra([sx*48,-20,0],[sx*125,-150,0],13,13,carb,.3);o.barra([sx*125,-152,-105],[sx*125,-152,105],13,13,carb,.3);
+      for(const z of [-105,105])o.cil(sx*125,-160,-144,z,9,pr)}
+    o.bloco(0,-35,-115,46,40,30,pr,.4,6);o.lente(0,-35,-132,16);
+  }
+  return montar(o,motores,hexa?145:120,2,cor('3b3e44'),null,hexa?.0012:.0018);
+}
+const FABRICA={neo:drNeo,mini:drMini,tello:drTello,pix:()=>drArdu(false),hexa:()=>drArdu(true),uav:drE58,v88:drV88,k417:drK417,kyufo:drE88,wificam:drE88};
+const PRONTOS={};
+/* desenha o modelo escolhido; false se não houver (usa o genérico) */
+function desenharModelo(vp,base,giro,girando){
+  const id=$('drone').value;if(!FABRICA[id])return false;
+  const d=PRONTOS[id]||(PRONTOS[id]=FABRICA[id]()),k=d.k;
+  const m=M.mul(base,new Float32Array([k,0,0,0,0,k,0,0,0,0,k,0,0,-d.corpo.miny*k-.07,0,1]));
+  gl.disableVertexAttribArray(loc.a);gl.disableVertexAttribArray(loc.c);
+  gl.useProgram(pDr);gl.uniformMatrix4fv(ld.VP,false,vp);
+  const at=[ld.a,ld.n,ld.c,ld.g];at.forEach(i=>gl.enableVertexAttribArray(i));
+  const por=(o,mat,al)=>{gl.bindBuffer(gl.ARRAY_BUFFER,o.b);gl.vertexAttribPointer(ld.a,3,gl.FLOAT,false,40,0);gl.vertexAttribPointer(ld.n,3,gl.FLOAT,false,40,12);
+    gl.vertexAttribPointer(ld.c,3,gl.FLOAT,false,40,24);gl.vertexAttribPointer(ld.g,1,gl.FLOAT,false,40,36);gl.uniformMatrix4fv(ld.M,false,mat);gl.uniform1f(ld.al,al);gl.drawArrays(gl.TRIANGLES,0,o.n)};
+  por(d.corpo,m,1);
+  const hs=d.motores.map(([x,y,z,q])=>M.mul(m,M.pos(x,y,z,girando?giro*q:q*.75+(z<0?0:.4))));
+  if(!girando)hs.forEach(h=>por(d.h,h,1));
+  else{gl.enable(gl.BLEND);gl.blendFunc(gl.SRC_ALPHA,gl.ONE_MINUS_SRC_ALPHA);gl.depthMask(false);
+    hs.forEach(h=>{por(d.d,h,.16);por(d.h,h,.55)});gl.depthMask(true);gl.disable(gl.BLEND)}
+  at.forEach(i=>gl.disableVertexAttribArray(i));
+  usarCor(vp);return true;
+}
 function cena(vp){
   cidade(vp);usarCor(vp);
   if(lic.i===1)peca(G.marco,M.pos(0,2,-5,performance.now()/900,.6),lic.segura?[.3,1,.45]:[.2,.8,1]);
@@ -554,8 +784,11 @@ function cena(vp){
     // inclina o corpo conforme a velocidade
     const rx=-f*.35,rz=-r*.35,cx=Math.cos(rx),nx=Math.sin(rx),cz=Math.cos(rz),nz=Math.sin(rz);
     const inc=M.mul(m,M.mul(new Float32Array([1,0,0,0,0,cx,nx,0,0,-nx,cx,0,0,0,0,1]),new Float32Array([cz,nz,0,0,-nz,cz,0,0,0,0,1,0,0,0,0,1])));
-    peca(G.corpo,inc,drone().cor);
-    for(const [x,z,q] of [[-.2,-.2,1],[.2,-.2,-1],[-.2,.2,-1],[.2,.2,1]])peca(G.helice,M.mul(inc,M.pos(x,.08,z,sim.helice*q)));
+    const base=M.mul(inc,new Float32Array([1/s,0,0,0,0,1/s,0,0,0,0,1/s,0,0,0,0,1]));   // modelos têm tamanho próprio
+    if(!desenharModelo(vp,base,sim.helice,sim.voando)){
+      peca(G.corpo,inc,drone().cor);
+      for(const [x,z,q] of [[-.2,-.2,1],[.2,-.2,-1],[-.2,.2,-1],[.2,.2,1]])peca(G.helice,M.mul(inc,M.pos(x,.08,z,sim.helice*q)));
+    }
     peca(G.marco,M.pos(sim.x,.02,sim.z,sim.a,1).map((v,i)=>i===5?v*.01:i<12?v*.5*s:v),[0,.08,.02]);   // sombra
   }
 }
