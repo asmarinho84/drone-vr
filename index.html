@@ -48,11 +48,15 @@ input[type=range]{width:75%;vertical-align:middle}.esc{display:none}
 <h2 style="margin-top:12px">Vídeo</h2>
 <select id="fonte"><option value="mjpeg">MJPEG (http://... via ponte)</option><option value="whep">WebRTC / WHEP</option><option value="url">mp4 / webm</option><option value="usb">Câmera / receptor USB</option></select>
 <input type="text" id="url" placeholder="Endereço do vídeo"><button id="abrir">Abrir vídeo</button></div>
+<div class="card"><h2>Campo de visão (FOV)</h2>
+<div>Câmera FPV do treino</div><input type="range" id="fov" min="60" max="140" step="5" value="100"> <span id="fovv"></span>
+<div>Tamanho da tela no VR</div><input type="range" id="tam" min="40" max="110" step="5" value="65"> <span id="tamv"></span>
+<label><input type="checkbox" id="imersivo"> FPV imersivo no VR (usa o FOV do headset)</label></div>
 <div class="card"><h2>Potência máxima</h2><input type="range" id="pot" min="10" max="100" value="50"> <span id="potv">50%</span></div>
 <div class="card"><h2>Gamepad / rádio USB</h2><div id="pad" style="color:var(--m)">Nenhum detectado</div>
 <details><summary>Ajustar eixos</summary><div id="mapa"></div></details>
 <label><input type="checkbox" id="semBotao"> Sem botão LB: liberar direto</label></div>
-<div class="card"><small><b>Quest:</b> segure um GRIP para liberar os analógicos (esquerdo: altura e giro; direito: frente e lados). A por 1 s decola · B pousa · X centraliza · Y troca a visão (no real: voltar) · gatilho direito reinicia o treino · gatilho esquerdo muda a lição · os dois analógicos apertados: emergência.<br><b>Teclado:</b> Shift + WASD e setas · Espaço decola · L pousa · V visão · R reinicia.</small></div>
+<div class="card"><small><b>Quest:</b> segure um GRIP para liberar os analógicos (esquerdo: altura e giro; direito: frente e lados). A por 1 s decola · B pousa · X centraliza · Y troca a visão (no real: voltar) · gatilho direito reinicia o treino · gatilho esquerdo muda a lição · os dois analógicos apertados: emergência.<br><b>Sem segurar o grip:</b> analógico direito ↑↓ muda o FOV; esquerdo ↑↓ muda o tamanho da tela.<br><b>Teclado:</b> Shift + WASD e setas · Espaço decola · L pousa · V visão · R reinicia.</small></div>
 </aside></main>
 <script>
 "use strict";
@@ -321,6 +325,21 @@ function textura(){const t=gl.createTexture();gl.bindTexture(gl.TEXTURE_2D,t);
   gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,1,1,0,gl.RGBA,gl.UNSIGNED_BYTE,null);return t}
 const hud=$('hud'),g=hud.getContext('2d'),tela=document.createElement('canvas');tela.width=960;tela.height=540;const gt=tela.getContext('2d');
 const txHud=textura(),txTela=textura();
+/* câmera FPV desenhada numa textura: é o que permite escolher o FOV dentro do VR */
+const txFpv=gl.createTexture(),fbFpv=gl.createFramebuffer(),rbFpv=gl.createRenderbuffer();
+gl.bindTexture(gl.TEXTURE_2D,txFpv);
+for(const [p,v] of [['MIN_FILTER',gl.LINEAR],['WRAP_S',gl.CLAMP_TO_EDGE],['WRAP_T',gl.CLAMP_TO_EDGE]])gl.texParameteri(gl.TEXTURE_2D,gl['TEXTURE_'+p],v);
+gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,1024,576,0,gl.RGBA,gl.UNSIGNED_BYTE,null);
+gl.bindRenderbuffer(gl.RENDERBUFFER,rbFpv);gl.renderbufferStorage(gl.RENDERBUFFER,gl.DEPTH_COMPONENT16,1024,576);
+gl.bindFramebuffer(gl.FRAMEBUFFER,fbFpv);gl.framebufferTexture2D(gl.FRAMEBUFFER,gl.COLOR_ATTACHMENT0,gl.TEXTURE_2D,txFpv,0);
+gl.framebufferRenderbuffer(gl.FRAMEBUFFER,gl.DEPTH_ATTACHMENT,gl.RENDERBUFFER,rbFpv);gl.bindFramebuffer(gl.FRAMEBUFFER,null);
+// FOV escolhido é o horizontal; a projeção usa o vertical
+const projFpv=()=>M.persp(2*Math.atan(Math.tan($('fov').value*Math.PI/360)*9/16),16/9,.05,200);
+// a textura de um framebuffer vem de cabeça para baixo: altura negativa desvira
+const telaFpv=(w,h)=>escala(w,-h);
+function ajustar(id,d){const e=$(id);e.value=+e.value+d*+e.step;e.oninput();log((id==='fov'?'FOV ':'Tela ')+e.value+'°')}
+function ligarAjuste(id){const e=$(id);try{e.value=localStorage.getItem(id)||e.value}catch(x){}
+  e.oninput=()=>{$(id+'v').textContent=e.value+'°';try{localStorage.setItem(id,e.value)}catch(x){}};e.oninput()}
 function usarCor(vp){gl.useProgram(pCor);gl.uniformMatrix4fv(loc.VP,false,vp);gl.enableVertexAttribArray(loc.a);gl.enableVertexAttribArray(loc.c)}
 function peca(m,mat,tom=[1,1,1]){gl.bindBuffer(gl.ARRAY_BUFFER,m.b);gl.vertexAttribPointer(loc.a,3,gl.FLOAT,false,24,0);gl.vertexAttribPointer(loc.c,3,gl.FLOAT,false,24,12);
   gl.uniformMatrix4fv(loc.M,false,mat);gl.uniform3fv(loc.tom,tom);gl.drawArrays(gl.TRIANGLES,0,m.n)}
@@ -443,6 +462,9 @@ function lerEntradas(sessao){
       if(borda('B',ap(R,5)))acao('land');
       if(borda('X',ap(L,4)))pediuRecentro=true;
       if(borda('Y',ap(L,5))){if(modoAtivo==='sim')trocarVista();else acao('rtl')}
+      const livre=!ap(L,1)&&!ap(R,1),ry=ax(R,3),ly=ax(L,3);
+      const f1=borda('f+',ry<-.7),f0=borda('f-',ry>.7),t1=borda('t+',ly<-.7),t0=borda('t-',ly>.7);
+      if(livre){if(f1)ajustar('fov',1);if(f0)ajustar('fov',-1);if(t1)ajustar('tam',1);if(t0)ajustar('tam',-1)}
       const gd=borda('gd',ap(R,0)),ge=borda('ge',ap(L,0));
       if(modoAtivo==='sim'){if(gd)reiniciar();if(ge)proximaLicao()}
     }
@@ -486,7 +508,7 @@ function loop2d(){
   const w=cv.clientWidth*Math.min(devicePixelRatio,1.5)|0,h=w*9/16|0;
   if(w&&cv.width!==w){cv.width=w;cv.height=h}
   gl.bindFramebuffer(gl.FRAMEBUFFER,null);gl.viewport(0,0,cv.width,cv.height);gl.enable(gl.DEPTH_TEST);
-  if(modoAtivo==='sim'){limpar(.55,.72,.9);cena(M.mul(M.persp(vista===2?1.6:1.05,16/9,.05,200),camera2d()))}
+  if(modoAtivo==='sim'){limpar(.55,.72,.9);cena(M.mul(vista===2?projFpv():M.persp(1.05,16/9,.05,200),camera2d()))}
   else{limpar(0,0,0);gl.disable(gl.DEPTH_TEST);placa(M.id(),escala(2,2),txTela)}
   requestAnimationFrame(loop2d);
 }
@@ -513,22 +535,27 @@ async function entrarVR(){
       const [ax,az]=[Math.sin(ancora.a),-Math.cos(ancora.a)];
       // "rig": para onde o piloto é levado dentro do cenário
       let rig=M.pos(0,chao?0:1.6,0);
-      if(modoAtivo==='sim'&&vista){
+      const naTela=modoAtivo==='sim'&&vista===2&&!$('imersivo').checked;
+      if(modoAtivo==='sim'&&vista&&!naTela){
         const [fx,fz]=fr(),r=vista===1?-2.6:.2,h=vista===1?.8:.08;
         rig=M.mul(M.pos(sim.x+fx*r,sim.y+h,sim.z+fz*r,sim.a),M.pos(-ancora.x,-ancora.y,-ancora.z));
       }
       const vr=M.inv(rig);
+      if(naTela){gl.bindFramebuffer(gl.FRAMEBUFFER,fbFpv);gl.viewport(0,0,1024,576);gl.enable(gl.DEPTH_TEST);
+        limpar(.55,.72,.9);cena(M.mul(projFpv(),camera2d()))}
       const L=s.renderState.baseLayer;gl.bindFramebuffer(gl.FRAMEBUFFER,L.framebuffer);gl.enable(gl.DEPTH_TEST);
-      if(modoAtivo==='sim')limpar(.55,.72,.9);else limpar(.02,.03,.05);
-      const mt=M.mul(M.pos(ancora.x+ax*2.2,ancora.y,ancora.z+az*2.2,ancora.a),escala(2.8,1.575));
-      const mh=M.mul(M.pos(ancora.x+ax*1.5,ancora.y-.65,ancora.z+az*1.5,ancora.a),escala(1.2,.225));
+      if(modoAtivo==='sim'&&!naTela)limpar(.55,.72,.9);else limpar(.02,.03,.05);
+      const larg=2*2.2*Math.tan($('tam').value*Math.PI/360),alt=larg*9/16;   // tela a 2,2 m
+      const mt=M.mul(M.pos(ancora.x+ax*2.2,ancora.y,ancora.z+az*2.2,ancora.a),escala(larg,alt));
+      const mf=M.mul(M.pos(ancora.x+ax*2.2,ancora.y,ancora.z+az*2.2,ancora.a),telaFpv(larg,alt));
+      const mh=M.mul(M.pos(ancora.x+ax*1.5,ancora.y-Math.max(.65,(alt/2+.2)*1.5/2.2),ancora.z+az*1.5,ancora.a),escala(1.2,.225));
       for(const v of pose.views){
         const q=L.getViewport(v);gl.viewport(q.x,q.y,q.width,q.height);
         const cab=M.mul(v.projectionMatrix,v.transform.inverse.matrix);
         gl.enable(gl.DEPTH_TEST);
-        if(modoAtivo==='sim')cena(M.mul(cab,vr));
+        if(modoAtivo==='sim'&&!naTela)cena(M.mul(cab,vr));
         gl.disable(gl.DEPTH_TEST);
-        if(modoAtivo!=='sim')placa(cab,mt,txTela);
+        if(modoAtivo!=='sim')placa(cab,mt,txTela);else if(naTela)placa(cab,mf,txFpv);
         placa(cab,mh,txHud);
       }
     };
@@ -546,7 +573,7 @@ $('pot').oninput=()=>$('potv').textContent=$('pot').value+'%';
 for(const [id,a] of [['decolar','takeoff'],['pousar','land'],['rtl','rtl'],['desarmar','disarm'],['emerg','emergency']])
   $(id).onclick=()=>{if(a!=='emergency'||modoAtivo==='sim'||confirm('Cortar os motores? O drone vai cair.'))acao(a)};
 document.addEventListener('click',e=>{if(e.target.tagName==='BUTTON')e.target.blur()});
-ficha();reiniciar();desenharHud();requestAnimationFrame(loop2d);
+ligarAjuste('fov');ligarAjuste('tam');ficha();reiniciar();desenharHud();requestAnimationFrame(loop2d);
 </script>
 </body>
 </html>

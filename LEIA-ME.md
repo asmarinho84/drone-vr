@@ -33,6 +33,7 @@ O simulador é aproximado: ajuda nos reflexos, mas não reproduz o voo exato de 
 - Segure A 1 s: decolar (Tello) / armar (ArduPilot, só em AltHold, Loiter ou PosHold).
 - B: pousar. Y: trocar a visão no treino, voltar (RTL) no real. X: centralizar.
 - No treino: gatilho direito reinicia, gatilho esquerdo muda a lição.
+- Sem grip: analógico direito muda o FOV da câmera FPV; esquerdo muda o tamanho da tela.
 - Os dois analógicos apertados: emergência, corta os motores e o drone cai.
 
 ## Ordem de teste
