@@ -1,14 +1,24 @@
 # Drone VR (Quest 2)
 
 ## O que funciona com cada drone
-| Drone | Imagem no Quest | Controle pelo app |
+| Drone (veja o nome do app no manual) | Imagem | Controle |
 |---|---|---|
 | DJI/Ryze Tello | sim | sim |
-| Pixhawk/ArduPilot com telemetria Wi-Fi (UDP 14550) | se a câmera der MJPEG ou WebRTC | sim |
-| Genérico Wi-Fi (câmera MJPEG) | sim, pela ponte | ainda não (precisa de driver do modelo) |
-| Genérico Wi-Fi com protocolo fechado ou só RTSP | não direto | não |
-| DJI de consumo (Mini, Air, Mavic...) | só se o DJI Fly/GO oferecer live RTMP e um servidor converter para WebRTC (não incluído) | não |
-| FPV analógico | se o Quest listar o receptor USB (não garantido) | não, use o rádio |
+| Pixhawk/ArduPilot (MAVLink, UDP 14550) | MJPEG ou WebRTC | sim |
+| App WiFi UAV (E58, LH-X20, K417, V88, D16) | sim | sim |
+| HiTurbo S20 / Loiley S29 (com.vison.macrochip) | sim | sim |
+| App RC UFO / KY UFO (E88 Pro) | com ffmpeg na ponte | sim |
+| App WIFI_CAM (E88 / E58) | sim | sim |
+| DJI Mini, Air, Mavic | não direto | não |
+| FPV analógico | se o Quest listar o receptor USB | não |
+
+**Os quatro brinquedos não foram testados em aparelho real.** Teste sem hélices primeiro. Os
+protocolos seguem o projeto [turbodrone](https://github.com/marshallrichards/turbodrone)
+(Apache-2.0). Clones com o mesmo modelo na caixa podem usar outro protocolo.
+
+Em alguns brinquedos decolar e pousar são o mesmo comando: se o drone e o app discordarem, use a
+emergência. Se o Quest desconectar em voo, a ponte baixa o acelerador por 6 s. Não feche a ponte
+com o drone no ar.
 
 ## No Linux
     cd ~/Documentos/Codigos_Quest
@@ -18,7 +28,7 @@ Só para treinar no computador, basta abrir o index.html no navegador.
 O simulador é aproximado: ajuda nos reflexos, mas não reproduz o voo exato de cada modelo.
 
 ## Instalação no celular (Termux)
-    pkg install python openssl-tool
+    pkg install python openssl-tool ffmpeg
     mkdir -p ~/Codigos_Quest && cd ~/Codigos_Quest
     # copie ponte.py e index.html para cá
     python ponte.py

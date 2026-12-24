@@ -183,7 +183,335 @@ class Mavlink:
             self.sock.close()
 
 
-DRIVERS = {"tello": Tello, "mavlink": Mavlink}
+# ---------------------------------------------------------------- drones Wi-Fi de brinquedo
+# Protocolos adaptados do projeto turbodrone, Copyright 2025 Marshall Richards,
+# https://github.com/marshallrichards/turbodrone (Apache-2.0, ver LICENCA-turbodrone.txt).
+# Código reescrito para esta ponte; ainda não testado em aparelho real.
+def eixo(v, lo=0, hi=255):
+    return int(round(128 + v * ((hi - 128) if v >= 0 else (128 - lo))))
+
+
+def xor(d):
+    r = 0
+    for b in d:
+        r ^= b
+    return r
+
+
+class Mudo:
+    def video(self, *a): pass
+    def json(self, *a): pass
+
+
+class Brinquedo:
+    """Base: envia os sticks em taxa fixa. 'um_botao': decolar e pousar usam o mesmo bit."""
+    taxa, um_botao = 20, False
+
+    def __init__(self, cli):
+        self.cli, self.socks, self.tarefas = cli, [], []
+        self.eixos, self.voando = (0, 0, 0, 0), False
+        self.pedido, self.urgente, self.descida = None, 0, None
+
+    async def abrir(self):
+        self.cmd = await self.socket(self.rx, 0)
+        await self.iniciar()
+        self.tarefas.append(asyncio.create_task(self.laco()))
+
+    async def socket(self, cb, porta):
+        ip = self.ip
+        t = await udp(lambda d, a: cb(d) if a[0] == ip else None, porta)
+        self.socks.append(t)
+        return t
+
+    async def iniciar(self): pass
+    def rx(self, d): pass
+
+    def envia(self, dados, porta, sock=None):
+        (sock or self.cmd).sendto(dados, (self.ip, porta))
+
+    async def laco(self):
+        n = 0
+        while True:
+            self.enviar_sticks()
+            self.periodico(n); n += 1
+            await asyncio.sleep(1 / self.taxa)
+
+    def periodico(self, n): pass
+
+    def enviar_sticks(self):
+        a, self.pedido = self.pedido, None
+        if self.urgente:                 # emergência vai repetida: UDP pode perder pacote
+            a, self.urgente = "emergency", self.urgente - 1
+        self.envia(self.pacote(a), self.porta)
+
+    def rc(self, r, p, th, y):
+        self.eixos = (r, p, th, y)
+
+    def acao(self, a):
+        if a == "emergency":
+            self.voando, self.urgente = False, 10
+        elif a == "takeoff" and not self.voando:
+            self.voando, self.pedido = True, a
+        elif a == "land" and (self.voando or not self.um_botao):
+            self.voando, self.pedido = False, a
+        elif a in ("takeoff", "land"):
+            return self.cli.json({"t": "info", "msg": "Já está nesse estado. Se o drone discordar, use a emergência."})
+        else:
+            return self.cli.json({"t": "info", "msg": "Este drone não tem essa função"})
+        self.enviar_sticks()
+
+    def tick(self, n): pass
+
+    def fechar(self):
+        if not self.socks:
+            return self.encerrar()
+        self.eixos = (0, 0, 0, 0)
+        if self.voando and self.um_botao:
+            # Sem ninguém olhando, alternar decolar/pousar poderia fazer o drone subir.
+            # Em vez disso, baixa o acelerador por alguns segundos.
+            self.cli = Mudo()
+            self.descida = asyncio.create_task(self.descer())
+            return
+        if self.voando: self.acao("land")
+        self.encerrar()
+
+    async def descer(self):
+        self.eixos = (0, 0, -0.6, 0)
+        await asyncio.sleep(6)
+        self.eixos, self.voando = (0, 0, 0, 0), False
+        self.encerrar()
+
+    def encerrar(self):
+        for t in self.tarefas: t.cancel()
+        if self.socks: self.ao_fechar()
+        for s in self.socks: s.close()
+
+    def ao_fechar(self): pass
+
+
+class S2x(Brinquedo):
+    """App com.vison.macrochip (HiTurbo S20, Loiley S29 e clones)."""
+    nome, ip, porta, um_botao = "s2x", "172.16.10.1", 8080, True
+
+    async def iniciar(self):
+        self.video = await self.socket(self.rx_video, 8888)
+        self.quadro, self.partes = None, {}
+
+    def periodico(self, n):
+        if n % (self.taxa * 2) == 0:      # pede o vídeo a cada 2 s
+            self.envia(b"\x08" + socket.inet_aton(meu_ip()), self.porta)
+
+    def pacote(self, a):
+        r, p, th, y = self.eixos
+        k = bytearray(20)
+        k[0:2] = b"\x66\x14"
+        k[2:6] = bytes([eixo(r), eixo(p), eixo(th), eixo(y)])
+        k[6] = {"takeoff": 1, "land": 1, "emergency": 2}.get(a, 0)
+        k[7] = 0x0A
+        k[18], k[19] = xor(k[2:18]), 0x99
+        return bytes(k)
+
+    def rx_video(self, d):
+        if len(d) <= 8 or d[:2] != b"\x40\x40" or int.from_bytes(d[6:8], "little") != len(d):
+            return
+        qid, total, parte = d[2:4], d[4], d[5]
+        if not 0 < total <= 100 or parte >= total: return
+        if qid != self.quadro:
+            self.quadro, self.partes = qid, {}
+        self.partes[parte] = d[8:-2] if d.endswith(b"##") else d[8:]
+        if len(self.partes) == total:
+            j = b"".join(self.partes[i] for i in range(total))
+            self.partes = {}
+            i, f = j.find(b"\xff\xd8"), j.rfind(b"\xff\xd9")
+            if 0 <= i < f: self.cli.video(j[i:f + 2], True)
+
+
+# Cabeçalho JPEG que o drone "WiFi UAV" não envia (640x360, 4:4:4)
+QT_Y = bytes([16,11,10,16,24,40,51,61,12,12,14,19,26,58,60,55,14,13,16,24,40,57,69,56,14,17,22,29,51,87,80,62,
+              18,22,37,56,68,109,103,77,24,35,55,64,81,104,113,92,49,64,78,87,103,121,120,101,72,92,95,98,112,100,103,99])
+QT_C = bytes([17,18,24,47,99,99,99,99,18,21,26,66,99,99,99,99,24,26,56,99,99,99,99,99,47,66,99,99,99,99,99,99]) + bytes([99]) * 32
+
+
+def cabecalho_jpeg(w=640, h=360):
+    return (b"\xff\xd8\xff\xdb\x00\x43\x00" + QT_Y + b"\xff\xdb\x00\x43\x01" + QT_C +
+            b"\xff\xc0\x00\x11\x08" + struct.pack(">HH", h, w) + b"\x03\x01\x11\x00\x02\x11\x01\x03\x11\x01" +
+            b"\xff\xda\x00\x0c\x03\x01\x00\x02\x11\x03\x11\x00\x3f\x00")
+
+
+NEUTRO = b"\x66\x14\x80\x80\x80\x80\x00\x02" + bytes(10) + b"\x02\x99"
+
+
+def vaga(seq, estado, mapa=b""):
+    return struct.pack("<QII", seq, estado, 16 + len(mapa)) + mapa
+
+
+def pedido_quadro(seq, vagas, comando=NEUTRO):
+    k = bytearray(b"\xef\x02\x00\x00\x02\x02\x00\x01" + bytes([len(vagas)]) + bytes(3))
+    k += struct.pack("<IH", seq, len(comando)) + comando.ljust(64, b"\x00") + b"\x32\x4b\x14\x2d\x00\x00"
+    k += b"".join(vagas)
+    struct.pack_into("<H", k, 2, len(k))
+    return bytes(k)
+
+
+class WifiUav(Brinquedo):
+    """App "WiFi UAV" (E58, LH-X20, K417, V88, D16 e outros)."""
+    nome, ip, porta, taxa, um_botao = "uav", "192.168.169.1", 8800, 50, True
+
+    async def iniciar(self):
+        self.n, self.partes, self.atual, self.total = 0, {}, None, 0
+        self.ultimo, self.feito = 0.0, 0
+
+    def pacote(self, a):
+        r, p, th, y = self.eixos
+        c = [eixo(r), eixo(p), eixo(th), eixo(y), {"takeoff": 1, "land": 1, "emergency": 2}.get(a, 0), 2]
+        n, self.n = self.n, self.n + 1
+        c1, c2, c3 = [struct.pack("<H", (n + i) & 0xFFFF) for i in range(3)]
+        return (bytes.fromhex("ef027c000202000102000000") + c1 + bytes.fromhex("000014006614") +
+                bytes(c) + bytes(10) + bytes([xor(c)]) + b"\x99" + bytes(44) + bytes.fromhex("324b142d0000") +
+                c2 + bytes.fromhex("000000000000010000001400 0000ffffffff".replace(" ", "")) +
+                c3 + bytes.fromhex("0000000000000300000010000000"))
+
+    def pedir(self, seq):
+        self.ultimo = time.monotonic()
+        # o pedido de vídeo também leva um comando: tem de ser o atual, não os sticks no centro
+        r, p, th, y = self.eixos
+        c = [eixo(r), eixo(p), eixo(th), eixo(y), 0, 2]
+        k = b"\x66\x14" + bytes(c) + bytes(10) + bytes([xor(c)]) + b"\x99"
+        a = pedido_quadro(seq, [], k)
+        b = pedido_quadro(seq, [vaga(seq, 1, b"\xff" * 4), vaga(seq, 3)], k)
+        self.envia(a, self.porta); self.envia(b, self.porta)
+
+    def periodico(self, n):
+        espera = 0.2 if self.atual is None else 0.08
+        if time.monotonic() - self.ultimo > espera:
+            if self.atual is None: self.envia(b"\xef\x00\x04\x00", self.porta)
+            self.pedir(self.feito)
+
+    def rx(self, d):
+        if len(d) <= 56 or d[:2] != b"\x93\x01": return
+        if int.from_bytes(d[2:4], "little") == len(d) and int.from_bytes(d[36:40], "little"):
+            qid = int.from_bytes(d[8:16], "little")
+            parte, total = struct.unpack_from("<II", d, 32)
+        else:
+            qid = int.from_bytes(d[16:18], "little")
+            parte = int.from_bytes(d[32:34], "little")
+            total = parte + 1 if d[2] != 0x38 else 0
+        if total > 1000 or parte > 1000: return
+        if qid != self.atual:
+            self.atual, self.partes, self.total = qid, {}, 0
+        self.partes[parte] = d[56:]
+        self.total = total or self.total
+        if self.total and all(i in self.partes for i in range(self.total)):
+            j = b"".join(self.partes[i] for i in range(self.total))
+            self.partes, self.total, self.feito = {}, 0, qid
+            self.cli.video(cabecalho_jpeg() + j + b"\xff\xd9", True)
+            self.pedir(qid)
+
+
+class KyUfo(Brinquedo):
+    """Apps RC UFO / KY UFO (E88 Pro e similares). Vídeo RTSP convertido pelo ffmpeg."""
+    nome, ip, porta = "kyufo", "192.168.1.1", 7099
+    gl = False
+
+    @property
+    def um_botao(self): return self.gl
+
+    async def iniciar(self):
+        self.tarefas.append(asyncio.create_task(self.ver()))
+
+    def rx(self, d):
+        if d and (90 <= d[0] <= 101 or d[0] in (82, 85, 103, 105)): self.gl = True
+
+    def periodico(self, n):
+        if n % self.taxa == 0: self.envia(b"\x01\x01", self.porta)
+
+    def pacote(self, a):
+        r, p, th, y = self.eixos
+        e = [eixo(v, 50, 200) for v in (r, p, th, y)]
+        if not self.gl:
+            f = {"takeoff": 1, "land": 2, "emergency": 4}.get(a, 0)
+            return bytes([3, 0x66] + e + [f, xor(e + [f]), 0x99])
+        f = {"takeoff": 1, "land": 1, "emergency": 2}.get(a, 0)
+        k = bytearray(20)
+        k[0:2] = b"\x66\x14"
+        k[2:8] = bytes(e + [f, 0])
+        k[18], k[19] = xor(k[2:8]), 0x99
+        return b"\x03" + bytes(k)
+
+    async def ver(self):
+        try:
+            p = await asyncio.create_subprocess_exec(
+                "ffmpeg", "-loglevel", "quiet", "-fflags", "nobuffer", "-rtsp_transport", "udp",
+                "-i", f"rtsp://{self.ip}:7070/webcam", "-an", "-r", "20", "-vf", "scale=640:-2",
+                "-q:v", "6", "-f", "mjpeg", "-", stdout=asyncio.subprocess.PIPE)
+        except FileNotFoundError:
+            return self.cli.json({"t": "info", "msg": "Sem vídeo: instale o ffmpeg na ponte"})
+        b = b""
+        try:
+            while True:
+                d = await p.stdout.read(32768)
+                if not d: break
+                b += d
+                while True:
+                    i = b.find(b"\xff\xd8"); f = b.find(b"\xff\xd9", i + 2)
+                    if i < 0 or f < 0: break
+                    self.cli.video(b[i:f + 2], True); b = b[f + 2:]
+                if len(b) > 2_000_000: b = b""
+        finally:
+            if p.returncode is None: p.kill()
+
+    def ao_fechar(self):
+        self.envia(b"\x08\x01", self.porta)
+
+
+class WifiCam(Brinquedo):
+    """App WIFI_CAM (parte dos E88 / E58)."""
+    nome, ip, porta = "wificam", "192.168.4.153", 8090
+    tipo = 0
+
+    @property
+    def um_botao(self): return self.tipo == 2
+
+    async def iniciar(self):
+        self.video = await self.socket(self.rx_video, 0)
+        self.qid, self.indice, self.buf = None, 0, bytearray()
+
+    def periodico(self, n):
+        if n % (self.taxa * 2) == 0: self.envia(b"\x42\x76", 8080, self.video)
+
+    def pacote(self, a):
+        def certo(v): return (v + 1) & 255 if v in (0x66, 0x99) else v
+        r, p, th, y = self.eixos
+        e = [certo(eixo(v)) for v in (r, p, th, y)]
+        if self.tipo != 2:
+            f = {"takeoff": 1, "land": 2, "emergency": 4}.get(a, 0)
+            return bytes([0x66] + e + [f, certo(xor(e + [f])), 0x99])
+        k = bytearray(20)
+        k[0:2] = b"\x66\x14"
+        k[2:8] = bytes(e + [{"takeoff": 1, "land": 1, "emergency": 2}.get(a, 0), 0])
+        k[18], k[19] = certo(xor(k[2:18])), 0x99
+        return bytes(k)
+
+    def rx_video(self, d):
+        if len(d) == 8 and d[0] == 0x55 and d[7] == 0x99:
+            self.tipo = d[2]; return
+        if len(d) < 8: return
+        if d[0] != self.qid: self.qid, self.indice, self.buf = d[0], 0, bytearray()
+        trecho = d[8:]; self.buf += trecho
+        if len(self.buf) > 2_000_000: self.buf.clear()
+        if d[1] == 1 and d[2] and self.indice + 1 == d[2]:
+            f = trecho.find(b"\xff\xd9")
+            j = bytes(self.buf[:self.indice * 0x5B8 + f + 2])
+            if f >= 0 and j[:2] == b"\xff\xd8": self.cli.video(j, True)
+            self.qid, self.indice, self.buf = None, 0, bytearray()
+        else:
+            self.indice += 1
+
+    def ao_fechar(self):
+        self.envia(b"\x42\x77", 8080, self.video)
+
+
+DRIVERS = {"tello": Tello, "mavlink": Mavlink, "s2x": S2x, "uav": WifiUav, "kyufo": KyUfo, "wificam": WifiCam}
 
 
 # ---------------------------------------------------------------- busca
@@ -223,8 +551,12 @@ async def buscar(ocupado):
             await asyncio.sleep(1.5); t.close()
         except OSError: pass
         if hb: achados.append({"tipo": "mavlink", "nome": "MAVLink (Pixhawk/ArduPilot)", "ip": hb[0]})
-    # câmeras no gateway provável
+    # drones de brinquedo: reconhecidos pela faixa de IP da rede do próprio drone
     base = meu_ip().rsplit(".", 1)[0]
+    for cls in (S2x, WifiUav, KyUfo, WifiCam):
+        if base == cls.ip.rsplit(".", 1)[0] and (cls is not KyUfo or await porta_aberta(cls.ip, 7070)):
+            achados.append({"tipo": cls.nome, "nome": "provável: " + cls.__doc__.split(".")[0], "ip": cls.ip})
+    # câmeras no gateway provável
     if base != "127.0.0":
         for ip in (base + ".1", TELLO_IP if base == "192.168.10" else base + ".254"):
             portas = (80, 81, 554, 7070, 8080, 8554, 8888)
