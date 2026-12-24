@@ -56,7 +56,8 @@ input[type=range]{width:75%;vertical-align:middle}.esc{display:none}
 <div class="card"><h2>Campo de visão (FOV)</h2>
 <div>Câmera FPV do treino</div><input type="range" id="fov" min="60" max="140" step="5" value="100"> <span id="fovv"></span>
 <div>Tamanho da tela no VR</div><input type="range" id="tam" min="40" max="110" step="5" value="65"> <span id="tamv"></span>
-<label><input type="checkbox" id="imersivo"> FPV imersivo no VR (usa o FOV do headset)</label></div>
+<label><input type="checkbox" id="imersivo"> FPV imersivo no VR (usa o FOV do headset)</label>
+<label><input type="checkbox" id="rosto"> Virar o rosto gira o drone (no VR, segurando o grip)</label></div>
 <div class="card"><h2>Potência máxima</h2><input type="range" id="pot" min="10" max="100" value="50"> <span id="potv">50%</span></div>
 <div class="card"><h2>Gamepad / rádio USB</h2><div id="pad" style="color:var(--m)">Nenhum detectado</div>
 <details><summary>Ajustar eixos</summary><div id="mapa"></div></details>
@@ -608,6 +609,16 @@ for(const id in toques){
   el.onpointerup=el.onpointercancel=el.onlostpointercapture=ev=>{if(toques[id]&&toques[id].dedo===ev.pointerId)soltar()};
   addEventListener('blur',soltar);document.addEventListener('visibilitychange',()=>{if(document.hidden)soltar()});
 }
+/* virar o rosto gira o drone. A referência é para onde você olhava ao apertar o grip:
+   assim o drone não dá tranco. Folga de 15°, giro total a partir de 45°. */
+let cabeca=null,cabecaRef=null;
+function direcaoCabeca(m){const fx=-m[8],fz=-m[10];return Math.hypot(fx,fz)<.5?null:Math.atan2(fx,-fz)}   // null: olhando para cima/baixo
+function giroPelaCabeca(segura){
+  if(!segura||!$('rosto').checked||cabeca===null){cabecaRef=null;return 0}
+  if(cabecaRef===null)cabecaRef=cabeca;
+  const g=Math.atan2(Math.sin(cabeca-cabecaRef),Math.cos(cabeca-cabecaRef))*180/Math.PI;
+  return Math.sign(g)*Math.min(1,Math.max(0,Math.abs(g)-15)/30);
+}
 function lerEntradas(sessao){
   let e={r:0,p:0,th:0,y:0},lib=false,xr=false;
   if(sessao){
@@ -616,6 +627,7 @@ function lerEntradas(sessao){
     if(L||R){
       xr=true;const ap=(c,i)=>!!(c&&c.buttons[i]&&c.buttons[i].pressed),ax=(c,i)=>c?zm(c.axes[i]||0):0;
       if(ap(L,1)||ap(R,1)){lib=true;e={y:ax(L,2),th:-ax(L,3),r:ax(R,2),p:-ax(R,3)}}
+      const giro=giroPelaCabeca(lib);if(!e.y)e.y=giro;      // o analógico tem prioridade
       if(borda('emg',ap(L,3)&&ap(R,3)))acao('emergency');
       segurar(ap(R,4));
       if(borda('B',ap(R,5)))acao('land');
@@ -687,12 +699,12 @@ async function entrarVR(){
     let ref,chao=true;
     try{ref=await s.requestReferenceSpace('local-floor')}catch(e){ref=await s.requestReferenceSpace('local');chao=false}
     let ancora=null;pediuRecentro=true;sessao=s;
-    s.onend=()=>{sessao=null;zerar();ultimo=performance.now();requestAnimationFrame(loop2d)};
+    s.onend=()=>{sessao=null;cabeca=cabecaRef=null;zerar();ultimo=performance.now();requestAnimationFrame(loop2d)};
     s.onvisibilitychange=()=>{if(s.visibilityState!=='visible')zerar()};
     const quadro=(t,frame)=>{
       s.requestAnimationFrame(quadro);passo();
-      const pose=frame.getViewerPose(ref);if(!pose)return;
-      const hm=pose.transform.matrix,p=pose.transform.position;
+      const pose=frame.getViewerPose(ref);if(!pose){cabeca=null;return}
+      const hm=pose.transform.matrix,p=pose.transform.position;cabeca=direcaoCabeca(hm);
       if(!ancora||pediuRecentro){pediuRecentro=false;let fx=-hm[8],fz=-hm[10];const n=Math.hypot(fx,fz)||1;
         ancora={x:p.x,y:p.y,z:p.z,a:Math.atan2(fx/n,-fz/n)}}
       const [ax,az]=[Math.sin(ancora.a),-Math.cos(ancora.a)];

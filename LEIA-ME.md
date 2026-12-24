@@ -56,3 +56,8 @@ Com o headset você perde a visão direta do drone: tenha um observador ao lado 
 ## No celular
 Aparecem dois joysticks na tela: o esquerdo controla altura e giro, o direito frente e lados.
 Ao soltar o dedo, o comando volta ao centro.
+
+## Girar o drone virando o rosto (Quest)
+Marque "Virar o rosto gira o drone" antes de entrar no VR. Só age com o grip pressionado; a referência
+é a direção em que você olha ao apertar. Folga de 15° no centro, giro máximo a partir de 45°.
+O analógico de giro tem prioridade. Teste primeiro no simulador: o atraso do vídeo pode dar enjoo.
