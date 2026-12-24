@@ -44,6 +44,12 @@ input[type=range]{width:75%;vertical-align:middle}.esc{display:none}
 <span id="soReal" class="esc"><button id="rtl">Voltar (RTL)</button><button id="desarmar">Desarmar</button></span>
 </section>
 <aside>
+<div class="card"><h2>Como operar (controles do Quest, dentro do VR)</h2><ol style="margin:0;padding-left:20px;line-height:1.7">
+<li>Toque em <b>Entrar em VR</b></li><li>Segure <b>A</b> por 1 segundo para <b>decolar</b></li>
+<li>Segure o <b>GRIP</b> para mover. Analógico esquerdo: sobe/desce e gira. Direito: frente, trás e lados</li>
+<li><b>B</b>: pousar · <b>os dois analógicos apertados</b>: emergência</li>
+<li><b>Y</b>: trocar visão (no drone real: voltar para casa) · <b>X</b>: recentrar a tela</li>
+<li>No simulador: <b>gatilho direito</b> reinicia · <b>gatilho esquerdo</b> próxima lição</li></ol></div>
 <div class="card"><h2>Modelo do drone</h2><select id="drone"></select><div id="ficha"></div></div>
 <div class="card" id="cTreino"><h2>Lição</h2><select id="licao"></select>
 <label><input type="checkbox" id="vento"> Vento</label></div>
@@ -513,6 +519,17 @@ function cena(vp){
 function limpar(r,gg,b){gl.clearColor(r,gg,b,1);gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT)}
 
 /* ---------- painel e tela do vídeo ---------- */
+/* guia dos botões, mostrado no VR abaixo das informações */
+const guia=document.createElement('canvas');guia.width=1024;guia.height=384;const txGuia=textura();let guiaModo=null;
+function desenharGuia(){
+  const real=modoAtivo!=='sim';if(guiaModo===real)return;guiaModo=real;
+  const c=guia.getContext('2d');c.fillStyle='#0b111c';c.fillRect(0,0,1024,384);
+  [['A (segure 1 s)','DECOLAR'],['B','POUSAR'],['GRIP (segure)','libera o movimento'],['Analógico ESQUERDO','sobe / desce e gira'],
+   ['Analógico DIREITO','frente / trás e lados'],['Apertar os 2 analógicos','EMERGÊNCIA'],['Y  ·  X',(real?'voltar para casa':'trocar visão')+'  ·  recentrar tela'],
+   real?['Sem o grip, analógicos','FOV e tamanho da tela']:['Gatilho dir.  ·  esq.','reiniciar  ·  próxima lição']]
+  .forEach(([b,f],i)=>{c.font='600 30px system-ui,sans-serif';c.fillStyle='#fbbf24';c.fillText(b,24,42+i*46);c.fillStyle='#e8eef8';c.fillText(f,450,42+i*46)});
+  gl.bindTexture(gl.TEXTURE_2D,txGuia);gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,guia);
+}
 function desenharHud(){
   g.fillStyle='#0b111c';g.fillRect(0,0,1024,192);
   g.font='600 34px system-ui,sans-serif';g.fillStyle='#35c9f0';
@@ -723,6 +740,8 @@ async function entrarVR(){
       const larg=2*2.2*Math.tan($('tam').value*Math.PI/360),alt=larg*9/16;   // tela a 2,2 m
       const mt=M.mul(M.pos(ancora.x+ax*2.2,ancora.y,ancora.z+az*2.2,ancora.a),escala(larg,alt));
       const mf=M.mul(M.pos(ancora.x+ax*2.2,ancora.y,ancora.z+az*2.2,ancora.a),telaFpv(larg,alt));
+      desenharGuia();
+      const mg=M.mul(M.pos(ancora.x+ax*1.5,ancora.y-Math.max(.65,(alt/2+.2)*1.5/2.2)-.35,ancora.z+az*1.5,ancora.a),escala(1.2,.45));
       const mh=M.mul(M.pos(ancora.x+ax*1.5,ancora.y-Math.max(.65,(alt/2+.2)*1.5/2.2),ancora.z+az*1.5,ancora.a),escala(1.2,.225));
       for(const v of pose.views){
         const q=L.getViewport(v);gl.viewport(q.x,q.y,q.width,q.height);
@@ -731,7 +750,7 @@ async function entrarVR(){
         if(modoAtivo==='sim'&&!naTela)cena(M.mul(cab,vr));
         gl.disable(gl.DEPTH_TEST);
         if(modoAtivo!=='sim')placa(cab,mt,txTela);else if(naTela)placa(cab,mf,txFpv);
-        placa(cab,mh,txHud);
+        placa(cab,mh,txHud);placa(cab,mg,txGuia);
       }
     };
     s.requestAnimationFrame(quadro);
